@@ -55,8 +55,8 @@ const runSlow = process.env.SAIL_SLOW_INTEGRATION === "1";
 
 // Small, fast model for asap tests. Batched-window tests pick their model
 // dynamically (see firstSupportedResult).
-const TEST_MODEL = "openai/gpt-oss-120b";
-const IMAGE_MODEL = "moonshotai/Kimi-K2.6";
+const TEST_MODEL = "zai-org/GLM-5.3-Flash";
+const IMAGE_MODEL = "moonshotai/Kimi-K3.1-Pro";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -297,10 +297,9 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
     }
 
     // Import app module AFTER env vars are set
-    const { PrismaClient } = await import("@prisma/client");
+    const { prisma } = await import("./db.ts");
     const { createApp } = await import("./app.ts");
 
-    const prisma = new PrismaClient();
     app = createApp(prisma, 0); // port 0 = random available port
     baseUrl = `http://localhost:${app.server.port}`;
   }, 30_000);
@@ -446,15 +445,16 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
     }, 60_000);
   });
 
-  // ── Image input tests (always run, balanced) ─────────────────────────────
+  // ── Image input tests (always run, asap) ─────────────────────────────────
   //
-  // Sail rejects image input on asap (`unsupported_asap_request`, observed
-  // 2026-09), so these go through balanced. It still answers in seconds for
-  // this model, hence the tests stay in the fast suite with a wider cap.
+  // Sail once rejected image input on asap (`unsupported_asap_request`,
+  // observed 2026-09); IMAGE_MODEL now lists asap in x_supported_windows and
+  // answers in seconds there. Balanced can take over 5 minutes, which made
+  // these tests time out, so they use asap.
 
-  describe("image input (balanced)", () => {
+  describe("image input (asap)", () => {
     test("chat completions with image_url returns 200", async () => {
-      const url = `${baseUrl}/balanced/v1/chat/completions`;
+      const url = `${baseUrl}/asap/v1/chat/completions`;
       const res = await fetch(url, {
         method: "POST",
         headers: {
@@ -491,7 +491,7 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
     }, 180_000);
 
     test("Anthropic messages with image returns 200", async () => {
-      const url = `${baseUrl}/balanced/v1/messages`;
+      const url = `${baseUrl}/asap/v1/messages`;
       const res = await fetch(url, {
         method: "POST",
         headers: {
@@ -551,8 +551,8 @@ client = anthropic.Anthropic(
     auth_token="${process.env.SAIL_API_KEY}",
     base_url="${baseUrl}/asap",
 )
-# gpt-oss-120b emits a thinking block first; a tight cap can end the turn on
-# max_tokens before any text, which would make the stop_reason assert flaky.
+# A reasoning model can run out of tokens, so "max_tokens" is as normal a
+# stop_reason as "end_turn".
 response = client.messages.create(
     model="${TEST_MODEL}",
     max_tokens=256,
@@ -560,7 +560,7 @@ response = client.messages.create(
 )
 assert response.content is not None
 assert len(response.content) > 0
-assert response.stop_reason == "end_turn"
+assert response.stop_reason in ("end_turn", "max_tokens")
 print("OK")
 `;
       const { exitCode, stdout } = await runUvxPython(["anthropic"], script);
@@ -739,7 +739,7 @@ r = client.chat.completions.create(
     max_completion_tokens=64,
 )
 assert r.choices[0].message is not None
-assert r.choices[0].finish_reason == "stop"
+assert r.choices[0].finish_reason in ("stop", "length")
 print("OK")
 `;
       const { exitCode, stdout } = await runUvxPython(["openai"], script);

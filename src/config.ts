@@ -40,9 +40,8 @@ export const config = {
     // Tight bound for status checks and job-creation calls. These should
     // return in milliseconds; anything past 30s is a stuck socket.
     pollTimeoutMs: intEnv("SAIL_POLL_TIMEOUT_MS", 30 * SECOND),
-    // Generous bound for synchronous inference passthroughs. Long enough
-    // to cover most generations, short enough to bound the per-request
-    // socket leak if Sail hangs.
+    // Caps the asap-window smoke tests in research-models. The inference
+    // passthrough has no proxy-side timeout.
     inferenceTimeoutMs: intEnv("SAIL_INFERENCE_TIMEOUT_MS", 5 * MINUTE),
   },
   server: {
@@ -51,7 +50,6 @@ export const config = {
   },
   defaults: {
     completionWindow: windowEnv("DEFAULT_COMPLETION_WINDOW", "balanced"),
-    model: env("DEFAULT_MODEL", "zai-org/GLM-5.1-FP8"),
   },
   windowTimeouts: {
     balanced: intEnv("TIMEOUT_BALANCED_MS", THIRTY_MINUTES),
@@ -65,8 +63,15 @@ export const config = {
     // Completion window used for pi research LLM calls and preset smoke
     // tests. asap is the passthrough path — pricier per token, but research
     // prompts are tiny and it turns 30-minute batch waits into
-    // interactive-latency calls. The default model must support this window.
+    // interactive-latency calls. The research models must support this window.
     window: windowEnv("RESEARCH_WINDOW", "asap"),
+    // Models the pi research agent runs on, in preference order. The next
+    // one is tried only when Sail reports the current one out of capacity.
+    // Every model listed must support the research window.
+    models: env("RESEARCH_MODELS", "zai-org/GLM-5.3,moonshotai/Kimi-K3.1-Pro")
+      .split(",")
+      .map((m) => m.trim())
+      .filter(Boolean),
     // Slack added on top of a window's server-side timeout to form the
     // client-side smoke-test cap. The proxy always answers within the
     // window's own bound (success, failure, or job-timeout error), so the

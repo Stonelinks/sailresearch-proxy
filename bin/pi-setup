@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Generate ~/.pi/agent/models.json and auth.json so the embedded pi SDK
-# can find the `sail` provider pointing at the proxy itself (plus a
-# `sail-balanced` provider pinned to the balanced window).
+# Generate ~/.pi/agent/models.json and auth.json so the local pi CLI can
+# find the `sail` provider pointing at the proxy (plus a `sail-balanced`
+# provider pinned to the balanced window).
 #
-# This is only needed in environments where ~/.pi/agent/ is not already
-# configured (e.g. Docker containers). If the files exist and contain
+# The embedded pi SDK and the Docker containers do not use this; it only
+# configures the pi CLI on this machine. If the files exist and contain
 # a sail provider, this script is a no-op.
 #
 # Environment variables:
@@ -119,16 +119,16 @@ if [ "$NEEDS_AUTH" = true ]; then
 import json, sys
 with open(sys.argv[1]) as f:
     d = json.load(f)
-d['sail'] = sys.argv[2]
-d['sail-balanced'] = sys.argv[2]
+d['sail'] = {'type': 'api_key', 'key': sys.argv[2]}
+d['sail-balanced'] = {'type': 'api_key', 'key': sys.argv[2]}
 with open(sys.argv[1], 'w') as f:
     json.dump(d, f, indent=2)
 " "$PI_AUTH" "$API_KEY"
 	else
 		cat >"$PI_AUTH" <<EOF
 {
-  "sail": "${API_KEY}",
-  "sail-balanced": "${API_KEY}"
+  "sail": { "type": "api_key", "key": "${API_KEY}" },
+  "sail-balanced": { "type": "api_key", "key": "${API_KEY}" }
 }
 EOF
 	fi
