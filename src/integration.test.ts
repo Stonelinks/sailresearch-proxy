@@ -3,10 +3,12 @@
  * port, then sends requests through each completion window and verifies
  * the response is not an error.
  *
- * By default (`bun test`), only fast asap tests run. Set
- * SAIL_SLOW_INTEGRATION=1 to also test the scheduled windows
- * (balanced/flex), which Sail serves synchronously but may take
- * minutes to schedule.
+ * The suite is skipped unless opted in: SAIL_LIVE_INTEGRATION=1 runs the
+ * asap tests, SAIL_SLOW_INTEGRATION=1 runs those plus the scheduled windows
+ * (balanced/flex), which Sail serves synchronously but may take minutes to
+ * schedule. It also needs a real SAIL_API_KEY; the placeholder `test` counts
+ * as no key. bin/check does not run it, because Sail latency and 5xx
+ * responses would make the gate fail at random.
  *
  * Which windows a model supports varies over time, so the slow tests
  * discover a supporting model per window from Sail's structured
@@ -15,11 +17,12 @@
  *
  * Requires:
  *   - SAIL_API_KEY in the environment
+ *   - SAIL_LIVE_INTEGRATION=1 or SAIL_SLOW_INTEGRATION=1
  *   - `pi` on PATH (for CLI smoke test)
  *   - `uvx` on PATH (for Python SDK smoke tests)
  *   - network access to api.sailresearch.com
  *
- * Skipped entirely if SAIL_API_KEY is not set.
+ * Skipped entirely unless both a real SAIL_API_KEY and an opt-in are set.
  */
 import { describe, test, beforeAll, afterAll, expect } from "bun:test";
 import {
@@ -52,6 +55,10 @@ let baseUrl: string;
 const apiKey = process.env.SAIL_API_KEY;
 const hasApiKey = !!apiKey && apiKey !== "test";
 const runSlow = process.env.SAIL_SLOW_INTEGRATION === "1";
+// The live suite costs real Sail calls and fails on Sail's own latency and
+// 5xx, so bin/check skips it unless asked. SAIL_SLOW_INTEGRATION implies it.
+const runLive =
+  hasApiKey && (process.env.SAIL_LIVE_INTEGRATION === "1" || runSlow);
 
 // Small, fast model for asap tests. Batched-window tests pick their model
 // dynamically (see firstSupportedResult).
@@ -268,7 +275,7 @@ async function runUvxPython(
 
 // ── Test suite ──────────────────────────────────────────────────────────────
 
-describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
+describe.skipIf(!runLive)("integration: proxy + Sail API", () => {
   beforeAll(async () => {
     // Set DATABASE_URL for our temp PrismaClient (must happen before import)
     process.env.DATABASE_URL = `file:${dbPath}`;
@@ -321,7 +328,7 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
         body.choices?.[0]?.message?.content ??
           body.choices?.[0]?.message?.reasoning_content,
       ).toBeDefined();
-    }, 60_000);
+    }, 120_000);
 
     test("does not forward store=false to Sail", async () => {
       const { status, body } = await sendChatCompletion("asap");
@@ -329,7 +336,7 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
       const errMsg =
         typeof body?.error?.message === "string" ? body.error.message : "";
       expect(errMsg).not.toContain("store=false");
-    }, 60_000);
+    }, 120_000);
   });
 
   // ── Local handlers (no Sail call, but gated to share the live-suite server) ─
@@ -386,7 +393,7 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
       const body: any = await res.json();
       expect(body.error).toBeUndefined();
       expect(body.choices?.[0]?.message).toBeDefined();
-    }, 60_000);
+    }, 120_000);
 
     test("X-Completion-Window header (no URL prefix) is honored", async () => {
       const res = await fetch(`${baseUrl}/v1/chat/completions`, {
@@ -406,7 +413,7 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
       const body: any = await res.json();
       expect(body.error).toBeUndefined();
       expect(body.choices?.[0]?.message).toBeDefined();
-    }, 60_000);
+    }, 120_000);
   });
 
   // ── asap streaming SSE format ───────────────────────────────────────────
@@ -432,7 +439,7 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
       expect(text).toContain("chat.completion.chunk");
       expect(text).toContain('"role":"assistant"');
       expect(text).toContain("[DONE]");
-    }, 60_000);
+    }, 120_000);
   });
 
   // ── pi CLI smoke test (always run) ──────────────────────────────────────
@@ -442,7 +449,7 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
       const { exitCode, output } = await runPiSmoke("asap");
       expect(output).not.toContain("store=false");
       expect(exitCode).toBe(0);
-    }, 60_000);
+    }, 120_000);
   });
 
   // ── Image input tests (always run, asap) ─────────────────────────────────
@@ -538,7 +545,7 @@ describe.skipIf(!hasApiKey)("integration: proxy + Sail API", () => {
       expect(body.id).toBeDefined();
       expect(body.model).toBe(TEST_MODEL);
       expect(body.output).toBeDefined();
-    }, 60_000);
+    }, 120_000);
   });
 
   // ── Anthropic SDK smoke tests via uvx ───────────────────────────────────
@@ -566,7 +573,7 @@ print("OK")
       const { exitCode, stdout } = await runUvxPython(["anthropic"], script);
       expect(exitCode).toBe(0);
       expect(stdout).toContain("OK");
-    }, 120_000);
+    }, 180_000);
 
     test("x-api-key auth via Anthropic SDK api_key param", async () => {
       const script = `
@@ -586,7 +593,7 @@ print("OK")
       const { exitCode, stdout } = await runUvxPython(["anthropic"], script);
       expect(exitCode).toBe(0);
       expect(stdout).toContain("OK");
-    }, 120_000);
+    }, 180_000);
   });
 
   // ── OpenAI SDK smoke test via uvx ───────────────────────────────────────
@@ -610,7 +617,7 @@ print("OK")
       const { exitCode, stdout } = await runUvxPython(["openai"], script);
       expect(exitCode).toBe(0);
       expect(stdout).toContain("OK");
-    }, 120_000);
+    }, 180_000);
 
     test("asap streaming via OpenAI SDK yields chunks", async () => {
       const script = `
@@ -633,7 +640,7 @@ print(f"OK: {len(chunks)} chunks")
       const { exitCode, stdout } = await runUvxPython(["openai"], script);
       expect(exitCode).toBe(0);
       expect(stdout).toContain("OK:");
-    }, 120_000);
+    }, 180_000);
   });
 
   // ── Slow scheduled-window tests (opt-in) ────────────────────────────────

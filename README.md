@@ -232,10 +232,11 @@ Optional: set `PROXY_API_KEY` to require client auth. A `docker-compose.yaml` is
 ```bash
 source env.sh
 check                # codegen + format + typecheck + tests
-SAIL_SLOW_INTEGRATION=1 bin/test   # also test balanced/flex windows (minutes each)
+SAIL_LIVE_INTEGRATION=1 bin/test   # also run the live asap suite against Sail (paid, ~10 min)
+SAIL_SLOW_INTEGRATION=1 bin/test   # live suite plus balanced/flex windows (minutes each)
 ```
 
-`src/integration.test.ts` starts an isolated proxy on a random port with a temp SQLite DB and covers all three API surfaces, streaming, the Python `openai`/`anthropic` SDKs (via `uvx`), a pi CLI smoke test, and image input. Batched-window tests discover a model supporting each window at runtime (support varies) and skip windows no model currently offers. The suite skips automatically when `SAIL_API_KEY` is unset or the placeholder `test`.
+`src/integration.test.ts` starts an isolated proxy on a random port with a temp SQLite DB and covers all three API surfaces, streaming, the Python `openai`/`anthropic` SDKs (via `uvx`), a pi CLI smoke test, and image input. Batched-window tests discover a model supporting each window at runtime (support varies) and skip windows no model currently offers. The suite runs only with `SAIL_LIVE_INTEGRATION=1` or `SAIL_SLOW_INTEGRATION=1` and a real `SAIL_API_KEY` (unset or the placeholder `test` also skips it); `check` does not run it.
 
 ## Architecture
 
