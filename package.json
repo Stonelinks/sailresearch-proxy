@@ -32,6 +32,8 @@
     "winston": "^3.19.0"
   },
   "overrides": {
-    "effect": "3.22.5"
+    "effect": "3.22.5",
+    "minimatch": "11.0.10",
+    "cross-spawn": "7.1.2"
   }
 }
