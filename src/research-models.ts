@@ -314,17 +314,14 @@ export async function runPiResearch(
 
   log.debug(`[pi-research] raw output for ${modelId}: ${stdout.slice(0, 300)}`);
 
-  const jsonStr = extractJson(stdout);
-  if (!jsonStr) {
+  try {
+    return parseAndValidatePiOutput(stdout);
+  } catch (e) {
     log.warn(
-      `[pi-research] no JSON object for ${modelId}; raw reply: ${stdout.slice(0, 500)}`,
+      `[pi-research] unusable reply for ${modelId}: ${e instanceof Error ? e.message : e}; raw reply: ${stdout.slice(0, 500)}`,
     );
-    throw new Error(
-      `No JSON object found in pi SDK response for ${modelId}. Raw output (first 200 chars): ${stdout.slice(0, 200)}`,
-    );
+    throw e;
   }
-
-  return parseAndValidatePiOutput(jsonStr);
 }
 
 // ─── Smoke test presets ────────────────────────────────────────────────────
