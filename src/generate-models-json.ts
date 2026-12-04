@@ -517,16 +517,6 @@ function printSmokeTestSummary(results: SmokeRow[]): void {
 }
 
 /**
- * Compute the chat completions URL from the user-supplied base URL.
- * Input:  http://host:4000/v1  (or http://host:4000)
- * Output: http://host:4000/v1/chat/completions
- */
-function chatCompletionsUrl(baseUrl: string): string {
-  const stripped = baseUrl.replace(/\/v1\/?$/, "").replace(/\/+$/, "");
-  return `${stripped}/v1/chat/completions`;
-}
-
-/**
  * Smoke test a single model: window compatibility first, then presets +
  * thinking levels through a supported window. Mutates `data` in-place to
  * remove failed presets / disable failed thinking levels, and returns the
