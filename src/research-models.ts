@@ -337,9 +337,11 @@ export interface SmokeTestResult {
 
 /**
  * Client-side timeout for a smoke test against a given window: the window's
- * server-side bound plus slack. The proxy always answers within its own
- * bound (success, failure, or job-timeout error), so this cap only fires on
- * a wedged socket — flex jobs get their full window to complete.
+ * configured timeout plus slack. The proxy applies no timeout of its own to
+ * forwarded requests; only flex polling is bounded (TIMEOUT_FLEX_MS), and it
+ * answers with a timeout error when that expires. For asap and balanced this
+ * client-side cap is the only bound on the request. Flex jobs get their full
+ * window to complete.
  */
 export function smokeTimeoutForWindow(window: CompletionWindow): number {
   const serverBound =
@@ -348,9 +350,9 @@ export function smokeTimeoutForWindow(window: CompletionWindow): number {
 }
 
 /**
- * Generate a unique arithmetic prompt to defeat the proxy's dedup cache.
- * Each call produces a different question like "What is 42 + 17? Reply with just the number."
- * so that the sail body hash never matches a previously completed job.
+ * Generate a unique arithmetic prompt. Each call produces a different
+ * question like "What is 42 + 17? Reply with just the number.", so every
+ * smoke request is distinct and no response cached upstream is reused.
  */
 function uniqueSmokePrompt(): string {
   const a = Math.floor(Math.random() * 1000);
@@ -362,7 +364,7 @@ function uniqueSmokePrompt(): string {
  * Smoke test a single preset + optional thinking level by sending a unique
  * arithmetic prompt through the proxy's /v1/chat/completions endpoint.
  * Each call uses a different prompt (e.g. "What is 42 + 17? Reply with just
- * the number.") to defeat the proxy's dedup cache and force real inference.
+ * the number.") so no response cached upstream is reused.
  *
  * @param baseUrl  Full URL for the chat completions endpoint.
  *                Defaults to `http://127.0.0.1:{port}/v1/chat/completions`.

@@ -220,7 +220,7 @@ Optional: set `PROXY_API_KEY` to require client auth. A `docker-compose.yaml` is
 | `SAIL_BASE_URL` | `https://api.sailresearch.com/v1` | Sail API base URL |
 | `PORT` / `HOST` | `4000` / `0.0.0.0` | Listen address |
 | `DEFAULT_COMPLETION_WINDOW` | `balanced` | Window when the client specifies none (`asap`, `balanced`, or `flex`) |
-| `TIMEOUT_BALANCED_MS` / `TIMEOUT_FLEX_MS` | 30 min / 2 h | Client-side caps for research window smoke tests |
+| `TIMEOUT_BALANCED_MS` / `TIMEOUT_FLEX_MS` | 30 min / 2 h | `TIMEOUT_BALANCED_MS`: client-side cap for balanced research smoke tests. `TIMEOUT_FLEX_MS`: bounds flex polling in the proxy and caps flex smoke tests |
 | `RESEARCH_WINDOW` | `asap` | Window used for research LLM calls |
 | `RESEARCH_MODELS` | `zai-org/GLM-5.3,moonshotai/Kimi-K3.1-Pro` | Research agent models in preference order; the next is tried when Sail reports one out of capacity |
 | `MAX_CONCURRENT_RESEARCH` | `5` | Parallel model-research bound |

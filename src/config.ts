@@ -73,10 +73,10 @@ export const config = {
       .map((m) => m.trim())
       .filter(Boolean),
     // Slack added on top of a window's server-side timeout to form the
-    // client-side smoke-test cap. The proxy always answers within the
-    // window's own bound (success, failure, or job-timeout error), so the
-    // client cap exists only to catch wedged sockets — flex jobs still get
-    // their full window to complete.
+    // client-side smoke-test cap. The proxy applies no timeout of its own to
+    // forwarded requests (only flex polling is bounded, by TIMEOUT_FLEX_MS),
+    // so for asap and balanced this client-side cap is the only bound on a
+    // smoke request. Flex jobs still get their full window to complete.
     smokeTimeoutSlackMs: intEnv("SMOKE_TEST_TIMEOUT_SLACK_MS", MINUTE),
     // Max preset smoke tests in flight at once within a single model.
     presetConcurrency: intEnv("RESEARCH_PRESET_CONCURRENCY", 3),
@@ -91,10 +91,13 @@ export const config = {
 };
 
 /**
- * Polling timeout for a window. asap is intentionally excluded — it goes
- * through the passthrough path and never enters the poller, so a 0 here
- * was a footgun (immediate expiry) for any caller that accidentally passed
- * "asap". The type system now catches that at the call site.
+ * Configured timeout for a window: TIMEOUT_FLEX_MS bounds flex polling in
+ * the proxy and is also the base of the client-side flex smoke-test cap;
+ * TIMEOUT_BALANCED_MS is read only for the balanced smoke-test cap (balanced
+ * is not polled). asap is intentionally excluded — it goes through the
+ * passthrough path and has no window timeout, so a 0 here was a footgun
+ * (immediate expiry) for any caller that accidentally passed "asap". The
+ * type system now catches that at the call site.
  */
 export function getTimeoutMs(
   window: Exclude<CompletionWindow, "asap">,

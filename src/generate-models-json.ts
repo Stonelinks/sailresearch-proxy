@@ -74,8 +74,8 @@ with multiple sampling presets are broken out by name using the convention:
 With --smoke-test, each preset (and one thinking level for reasoning models)
 is tested by sending a unique arithmetic prompt (e.g. "What is 42 + 17?
 Reply with just the number.") through /v1/chat/completions. Each call uses
-different random numbers to defeat the proxy's dedup cache and force real
-inference. Failed
+different random numbers, so every request is a distinct prompt and no
+response cached upstream is reused. Failed
 presets and thinking levels are filtered from the output, matching the
 behavior of model research.
 
