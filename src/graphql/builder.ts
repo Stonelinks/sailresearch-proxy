@@ -12,15 +12,6 @@ type ActiveResearchWire = {
   batch: BatchProgressWire | null;
 };
 
-export type {
-  ModelWire,
-  PresetWire,
-  PriceWire,
-  ActiveResearchWire,
-  ModelResearchUpdatePayload,
-  BatchProgressWire,
-};
-
 export interface Context {
   prisma: PrismaClient;
   pubsub: typeof pubsub;
