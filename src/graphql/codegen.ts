@@ -2,7 +2,7 @@
  * Write the GraphQL schema to shared/schema.graphql so the frontend codegen
  * (Houdini) can read it without spinning up the server. Run via
  * `bun run codegen:schema`. The committed file is the canonical contract;
- * CI fails if `git diff --exit-code shared/schema.graphql` shows drift.
+ * bin/check regenerates it, so drift shows up as an uncommitted change.
  */
 import { printSchema } from "graphql";
 import { schema } from "./schema.ts";
