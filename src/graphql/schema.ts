@@ -242,13 +242,8 @@ builder.subscriptionType({
   fields: (t) => ({
     modelResearchUpdated: t.field({
       type: "ModelResearchUpdate",
-      subscribe: async function* (_root, _args, ctx) {
-        for await (const update of ctx.pubsub.subscribe(
-          "modelResearchUpdated",
-        )) {
-          yield update;
-        }
-      },
+      subscribe: (_root, _args, ctx) =>
+        ctx.pubsub.subscribe("modelResearchUpdated"),
       resolve: (payload: ModelResearchUpdatePayload) => payload,
     }),
   }),
