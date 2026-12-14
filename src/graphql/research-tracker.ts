@@ -25,26 +25,15 @@ export interface ModelResearchUpdatePayload {
   batch: BatchProgressWire | null;
 }
 
-interface ModelEntry {
-  startedAt: Date;
-}
-
-interface BatchState {
-  id: string;
-  total: number;
-  completed: number;
-  errors: number;
-}
-
 let batchCounter = 0;
 
 class ResearchTracker {
-  private models = new Map<string, ModelEntry>();
-  private batch: BatchState | null = null;
+  private models = new Set<string>();
+  private batch: BatchProgressWire | null = null;
 
   /** Record that research has started for a model. */
   startModel(modelId: string): void {
-    this.models.set(modelId, { startedAt: new Date() });
+    this.models.add(modelId);
     pubsub.publish("modelResearchUpdated", {
       modelId,
       status: "started",
@@ -100,11 +89,6 @@ class ResearchTracker {
     };
   }
 
-  /** Explicitly end a batch (used if the caller wants to force-end). */
-  endBatch(): void {
-    this.batch = null;
-  }
-
   /** Whether a specific model is currently being researched. */
   isResearching(modelId: string): boolean {
     return this.models.has(modelId);
@@ -112,7 +96,7 @@ class ResearchTracker {
 
   /** Get all currently researching model IDs. */
   getActiveModelIds(): string[] {
-    return [...this.models.keys()];
+    return [...this.models];
   }
 
   /** Get the current batch progress, if any. */
