@@ -1,21 +1,12 @@
 /**
- * Small display helpers shared across pages. shortModel/shortOwner used
- * to live as inline copies in three Svelte files; pulling them here so
- * label conventions stay consistent.
+ * Small display helpers shared across pages, kept here so label
+ * conventions stay consistent.
  */
 
 /**
- * Drop everything before the last slash on a model id:
- * "org-a/Model-V1" → "Model-V1", "vendor/org/Model" → "Model".
- * Uses lastIndexOf so multi-segment vendor paths still surface only the
- * model name.
+ * Drop everything before the last slash on an owned_by value, which can be
+ * null/undefined: "org-a/team" → "team", "—" when empty.
  */
-export function shortModel(model: string): string {
-  const slash = model.lastIndexOf("/");
-  return slash >= 0 ? model.slice(slash + 1) : model;
-}
-
-/** Same shape as shortModel but for owned_by, which can be null/undefined. */
 export function shortOwner(owned_by: string | null | undefined): string {
   if (!owned_by) return "—";
   const slash = owned_by.lastIndexOf("/");
