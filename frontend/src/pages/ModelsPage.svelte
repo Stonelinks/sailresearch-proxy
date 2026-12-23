@@ -4,7 +4,7 @@
   import {
     shortOwner,
     formatContextSize,
-    formatUsdPerMTok,
+    formatCheapestInput,
   } from "../format";
   import { log } from "$shared/logger.ts";
   import { onWsConnected } from "../lib/houdini-client";
@@ -165,13 +165,6 @@
     balanced: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25",
     flex: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25",
   };
-
-  function cheapestInput(prices: Array<{ inputPerMTok: number }> | null | undefined): string {
-    if (!prices || prices.length === 0) return "—";
-    let min = prices[0]!.inputPerMTok;
-    for (const p of prices) if (p.inputPerMTok < min) min = p.inputPerMTok;
-    return formatUsdPerMTok(min);
-  }
 
   // Models this tab asked to refetch. The mutation returns before research
   // finishes, so a failure only arrives on the subscription; alert for those
@@ -382,7 +375,7 @@
             {#if model.prices && model.prices.length > 0}
               <div class="meta-item">
                 <span class="meta-label">From</span>
-                <span class="meta-value mono">{cheapestInput(model.prices)}/M</span>
+                <span class="meta-value mono">{formatCheapestInput(model.prices)}/M</span>
               </div>
             {/if}
             {#if model.samplingPresets && model.samplingPresets.length > 0}
@@ -464,7 +457,7 @@
                   <span class="dim">—</span>
                 {/if}
               </td>
-              <td class="mono">{model.prices && model.prices.length > 0 ? cheapestInput(model.prices) + '/M' : '—'}</td>
+              <td class="mono">{model.prices && model.prices.length > 0 ? formatCheapestInput(model.prices) + '/M' : '—'}</td>
               <td>
                 <button
                   onclick={(e: MouseEvent) => { e.stopPropagation(); refetchOne(model.id); }}

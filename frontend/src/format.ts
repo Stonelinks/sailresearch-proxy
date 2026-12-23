@@ -40,6 +40,14 @@ interface PriceLike {
   inputPerMTok: number;
 }
 
+/** Cheapest input rate across a model's prices as "$X"; null/empty → "—". */
+export function formatCheapestInput(
+  prices: ReadonlyArray<PriceLike> | null | undefined,
+): string {
+  if (!prices || prices.length === 0) return "—";
+  return formatUsdPerMTok(Math.min(...prices.map((p) => p.inputPerMTok)));
+}
+
 /**
  * Cheapest input rate across a model's prices, formatted as "from $X/MTok".
  * Empty/null array → em-dash.
@@ -48,7 +56,5 @@ export function formatPriceFrom(
   prices: ReadonlyArray<PriceLike> | null | undefined,
 ): string {
   if (!prices || prices.length === 0) return "—";
-  let min = prices[0]!.inputPerMTok;
-  for (const p of prices) if (p.inputPerMTok < min) min = p.inputPerMTok;
-  return `from ${formatUsdPerMTok(min)}/MTok`;
+  return `from ${formatCheapestInput(prices)}/MTok`;
 }
