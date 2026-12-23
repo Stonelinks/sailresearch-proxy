@@ -123,7 +123,7 @@ The frontend is a Svelte SPA in `frontend/` built with Vite + Tailwind. `svelte-
 
 ### Development
 
-- Run `bun dev` in the `frontend/` directory to start the Vite dev server on :5173 (proxies `/api/*` and `/ws/*` to the backend on :4000)
+- Run `bun dev` in the `frontend/` directory to start the Vite dev server on :5173 (proxies `/api/*` and `/graphql` to the backend on :4000)
 - Run `bin/dev` to start Vite dev server + Bun backend concurrently
 - Use both together for hot-reloading frontend + backend
 
