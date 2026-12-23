@@ -3,19 +3,13 @@
    * JsonBlock — syntax-highlighted JSON display with optional copy button.
    *
    * - `json`: raw JSON string (will be pretty-printed) or pre-formatted string
-   * - `copy`: show a "click to copy" button (default true for short content)
-   * - `error`: style as error text (red tones)
    * - `maxLines`: if set, collapse beyond this many lines with a "show more" toggle
    */
   let {
     json,
-    copy = true,
-    error = false,
     maxLines = undefined as number | undefined,
   }: {
     json: string;
-    copy?: boolean;
-    error?: boolean;
     maxLines?: number;
   } = $props();
 
@@ -47,7 +41,7 @@
       : formatted(),
   );
 
-  let showCopy = $derived(copy && formatted().length < 10_000);
+  let showCopy = $derived(formatted().length < 10_000);
 
   function handleCopy() {
     navigator.clipboard.writeText(formatted());
@@ -120,7 +114,7 @@
 </script>
 
 <div
-  class="jb-root group relative {error ? 'jb-error' : ''}"
+  class="jb-root group relative"
   style:max-height={isTruncated ? `${maxLines! * LINE_HEIGHT_EM}em` : undefined}
 >
   {#if showCopy}
@@ -172,14 +166,8 @@
     overflow: hidden;
     border-radius: 0.375rem;
     background: var(--jb-bg, #f8fafc);
-    transition: max-height 0.3s ease;
-  }
-  .jb-root:not(.jb-error) {
     border: 1px solid var(--jb-border, #e2e8f0);
-  }
-  .jb-error {
-    background: var(--jb-error-bg, #fef2f2);
-    border: 1px solid var(--jb-error-border, #fecaca);
+    transition: max-height 0.3s ease;
   }
 
   /* ---------- Dark mode overrides ---------- */
@@ -191,11 +179,6 @@
     --jb-copy-bg: rgba(15, 23, 42, 0.85);
     --jb-copy-border: #334155;
     --jb-expand-bg: #1e293b;
-  }
-  :global(.dark) .jb-error {
-    --jb-error-bg: #1c0f0f;
-    --jb-error-border: #7f1d1d;
-    --jb-error-text: #fca5a5;
   }
 
   /* ---------- Pre/code ---------- */
@@ -209,9 +192,6 @@
     line-height: 1.625;
     font-family: "JetBrains Mono", ui-monospace, monospace;
     color: var(--jb-text, #334155);
-  }
-  .jb-error .jb-pre {
-    color: var(--jb-error-text, #991b1b);
   }
 
   /* ---------- Syntax tokens ---------- */
@@ -247,15 +227,6 @@
   }
   :global(.dark) :global(.jb-punct) {
     color: #475569; /* slate-600 */
-  }
-
-  .jb-error :global(.jb-key),
-  .jb-error :global(.jb-string),
-  .jb-error :global(.jb-number),
-  .jb-error :global(.jb-literal),
-  .jb-error :global(.jb-punct) {
-    color: inherit;
-    font-style: normal;
   }
 
   /* ---------- Copy button ---------- */
