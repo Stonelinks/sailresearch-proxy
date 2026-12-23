@@ -23,7 +23,6 @@
   let expanded = $state(false);
 
   const LINE_HEIGHT_EM = 1.625; // leading-relaxed
-  const PX_TOP = 16; // p-4
 
   let formatted = $derived(() => {
     try {
@@ -48,7 +47,6 @@
       : formatted(),
   );
 
-  let collapseThreshold = $derived(lineCount > 12);
   let showCopy = $derived(copy && formatted().length < 10_000);
 
   function handleCopy() {

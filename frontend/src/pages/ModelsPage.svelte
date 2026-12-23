@@ -160,12 +160,6 @@
   // True when any research is happening (per-model or batch)
   let anyResearching = $derived(researchingIds.size > 0);
 
-  let researchAllLabel = $derived(
-    batchProgress
-      ? `${batchProgress.completed + batchProgress.errors}/${batchProgress.total}`
-      : "Research All",
-  );
-
   const WINDOW_COLORS: Record<string, string> = {
     asap: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/25",
     balanced: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25",

@@ -124,7 +124,6 @@
   `);
 
   let model = $derived($ModelQ.data?.model ?? null);
-  let loading = $derived($ModelQ.fetching);
   let error = $derived($ModelQ.errors?.[0]?.message ?? "");
 
   let isResearching = $derived(researchingIds.has(params.id));
