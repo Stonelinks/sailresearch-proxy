@@ -1,7 +1,6 @@
 # -- build stage --
 # Pinned: bump deliberately; a floating tag let rebuilds change Bun with no commit.
 FROM oven/bun:1.4.5 AS build
-ARG GIT_COMMIT=unknown
 WORKDIR /app
 
 COPY package.json bun.lock ./
@@ -12,9 +11,6 @@ COPY . .
 # Generates the client into src/generated/prisma, which the runtime stage
 # copies with src/.
 RUN bunx prisma generate
-
-# Bake the git commit hash into a file the app can read at runtime
-RUN echo "export const GIT_COMMIT = \"${GIT_COMMIT}\";" > /app/src/build-info.ts
 
 # Install frontend dependencies and build
 WORKDIR /app/frontend
