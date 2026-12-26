@@ -5,12 +5,6 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "run": "bun run src/index.ts",
-    "dev": "bun --watch run src/index.ts",
-    "test": "bun test",
-    "test:slow": "SAIL_SLOW_INTEGRATION=1 bun test",
-    "db:push": "bunx prisma db push",
-    "db:studio": "bunx prisma studio",
     "codegen:schema": "bun run src/graphql/codegen.ts",
     "codegen:client": "cd frontend && bunx houdini generate",
     "codegen": "bun run codegen:schema && bun run codegen:client"
