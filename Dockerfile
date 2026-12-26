@@ -45,11 +45,8 @@ COPY --from=build /app/src ./src
 COPY --from=build /app/shared ./shared
 COPY --from=build /app/frontend/dist ./frontend/dist
 COPY --from=build /app/package.json ./
-COPY --from=build /app/entrypoint.sh ./
 # Forces the test stage to run; BuildKit skips stages nothing depends on.
 COPY --from=test /tests-passed /tmp/tests-passed
-
-RUN chmod +x entrypoint.sh
 
 ENV DATABASE_URL=file:/app/data/proxy.db
 ENV LOG_DIR=/app/data/logs
@@ -57,4 +54,4 @@ ENV GIT_COMMIT=${GIT_COMMIT}
 VOLUME /app/data
 EXPOSE 4000
 
-CMD ["./entrypoint.sh"]
+CMD ["bun", "run", "src/index.ts"]
