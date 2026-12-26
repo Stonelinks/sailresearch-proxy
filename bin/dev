@@ -9,7 +9,7 @@ cd frontend && bun install && cd ..
 
 # Start Vite dev server and Bun backend concurrently
 # Use bunx instead of npx (project convention)
-bunx vite --host &
+(cd frontend && exec bunx vite --host) &
 VITE_PID=$!
 
 bun --watch run src/index.ts &
