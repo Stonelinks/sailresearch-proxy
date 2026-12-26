@@ -5,24 +5,6 @@ cd $PROJECT_ROOT
 
 source env.sh
 
-files=()
-bin_shell_paths=()
-
-# List all tracked files and untracked files not ignored by .gitignore
-while IFS= read -r file; do
-	files+=("$file")
-done < <(
-	git ls-files
-	git ls-files --others --exclude-standard
-)
-
-# scan everything in $files. if the file has bash in the first line, add it to bin_shell_paths
-for file in "${files[@]}"; do
-	if [ -f "$file" ]; then
-		if head -n 1 "$file" | grep -q "bash"; then
-			bin_shell_paths+=("$file")
-		fi
-	fi
-done
-
-shfmt -l -w "${bin_shell_paths[@]}"
+# Format every tracked or untracked-but-not-ignored file whose shebang names
+# bash. git grep exits 1 when nothing matches, and xargs -r skips shfmt then.
+git grep -lz --untracked '^#!.*bash' | xargs -0 -r shfmt -l -w
