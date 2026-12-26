@@ -19,7 +19,7 @@ Before considering any work complete, run `bin/check` and ensure it passes with 
 
 ## Use Bun
 
-This project uses Bun. Do not use Node.js, npm, pnpm, yarn, vite, or their ecosystems.
+This project uses Bun. Do not use Node.js, npm, pnpm, yarn, vite (except in `frontend/`), or their ecosystems.
 
 - Use `bun <file>` instead of `node <file>` or `ts-node <file>`
 - Use `bun test` instead of `jest` or `vitest`
