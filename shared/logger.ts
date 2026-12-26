@@ -55,29 +55,16 @@ function loadWinston(): any | null {
   }
 }
 
-export interface FileLoggingOptions {
-  /** Max size of a single log file before rotation (default 100 MB) */
-  maxSize?: number;
-  /** Max number of rotated files to keep (default 30 → ~3 GB at 100 MB each) */
-  maxFiles?: number;
-}
-
 /**
  * Initialize file logging. All subsequent `log.*()` calls will also be
  * written to `logDir/proxy.log` with human-readable timestamps.
- * Rotation: when the file exceeds `maxSize` bytes it is renamed to
- * `proxy.log.1`, `proxy.log.2`, etc. When more than `maxFiles` rotated
- * files exist, the oldest is deleted.
+ * Rotation: when the file exceeds 100 MB it is renamed to `proxy.log.1`,
+ * `proxy.log.2`, etc. When more than 30 rotated files exist (~3 GB total),
+ * the oldest is deleted.
  */
-export function initFileLogging(
-  logDir: string,
-  options?: FileLoggingOptions,
-): void {
+export function initFileLogging(logDir: string): void {
   const w = loadWinston();
   if (!w) return;
-
-  const maxSize = options?.maxSize ?? 100 * 1024 * 1024; // 100 MB
-  const maxFiles = options?.maxFiles ?? 30; // ~3 GB total
 
   fileLogger = w.createLogger({
     level: "debug", // we filter by our own currentLevel in emit()
@@ -90,8 +77,8 @@ export function initFileLogging(
     transports: [
       new w.transports.File({
         filename: `${logDir}/proxy.log`,
-        maxsize: maxSize,
-        maxFiles,
+        maxsize: 100 * 1024 * 1024,
+        maxFiles: 30,
       }),
     ],
   });
