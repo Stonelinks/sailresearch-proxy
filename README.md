@@ -85,7 +85,7 @@ The proxy resolves the window in this order (highest priority first):
 
 The resolved window is always written into `metadata.completion_window` before forwarding.
 
-Sail's current windows are `asap`, `balanced`, and `flex`. The retired `priority` and `standard` tiers (Sail returns a 400 for them since 2026-09) are still accepted by the proxy as URL prefixes, header values, or body values and are rewritten to `balanced` with a warning in the log. Sail serves `flex` only for background Responses requests and Batch work; the proxy bridges that for synchronous clients (next section). Sail also rejects image input on `asap` (`unsupported_asap_request`), so send multimodal requests through `balanced` or `flex`.
+Sail's current windows are `asap`, `balanced`, and `flex`. The retired `priority` and `standard` tiers (Sail returns a 400 for them since 2026-09) are still accepted by the proxy as URL prefixes, header values, or body values and are rewritten to `balanced` with a warning in the log. Sail serves `flex` only for background Responses requests and Batch work; the proxy bridges that for synchronous clients (next section). Image input works on `asap`.
 
 ### Flex window
 
@@ -173,6 +173,15 @@ location / {
     proxy_set_header Connection '';
     chunked_transfer_encoding off;
 }
+
+# The dashboard's live progress uses GraphQL subscriptions over WebSocket.
+location /graphql {
+    proxy_pass http://127.0.0.1:4000;
+    proxy_http_version 1.1;
+    proxy_read_timeout 7200s;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+}
 ```
 
 Use `stream: true` for scheduled-window requests behind a reverse proxy so Sail's SSE traffic keeps the connection alive.
@@ -188,7 +197,7 @@ All scripts are in `bin/` and available on `PATH` after `source env.sh`.
 | `check` | codegen + format + typecheck + tests (backend + frontend) |
 | `format`, `format-ts`, `format-shell` | Formatters |
 | `typecheck` | `tsc --noEmit` |
-| `test` | Backend tests; live integration tests run when a real `SAIL_API_KEY` is sourced |
+| `test` | Backend tests; live integration tests also need `SAIL_LIVE_INTEGRATION=1` or `SAIL_SLOW_INTEGRATION=1` and a real `SAIL_API_KEY` |
 | `research-models` | Run model research against a running proxy |
 | `generate-models-json` | Emit pi models.json from the proxy's enriched `/v1/models` |
 | `pi-setup` | Write a local pi provider config pointing at the proxy |
@@ -209,7 +218,7 @@ docker run -d \
   git.apps.stonelinks.org/lucas/sailresearch-proxy:latest
 ```
 
-Optional: set `PROXY_API_KEY` to require client auth. A `docker-compose.yaml` is included (`cp .env.docker .env`, add your key, `docker compose up -d`). Images are built by a push to cricket's Gitea and live in its registry (`docker login git.apps.stonelinks.org` to pull).
+Optional: set `PROXY_API_KEY` to require client auth. A `docker-compose.yaml` is included (put `SAIL_API_KEY` in `.env`, then `docker compose up -d`). Images are built by a push to cricket's Gitea and live in its registry (`docker login git.apps.stonelinks.org` to pull).
 
 ## Configuration
 
