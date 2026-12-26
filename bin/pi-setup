@@ -22,38 +22,28 @@ PI_AUTH="${PI_DIR}/auth.json"
 BASE_URL="${PI_SAIL_BASE_URL:-https://llm3.apps.stonelinks.org/v1}"
 API_KEY="${PI_SAIL_API_KEY:-${SAIL_API_KEY:-}}"
 
-# `sail` targets the bare /v1 route (the proxy's DEFAULT_COMPLETION_WINDOW);
-# `sail-balanced` pins the balanced window explicitly.
-HOST_URL="${BASE_URL%/}"
-HOST_URL="${HOST_URL%/v1}"
-BALANCED_URL="${HOST_URL}/balanced/v1"
-
 mkdir -p "$PI_DIR"
+
+if ! command -v python3 &>/dev/null; then
+	echo "[pi-setup] ERROR: python3 is required to edit $PI_MODELS and $PI_AUTH" >&2
+	exit 1
+fi
 
 # ─── models.json ────────────────────────────────────────────────────────────
 
-NEEDS_MODELS=false
-
-if [ ! -f "$PI_MODELS" ]; then
-	NEEDS_MODELS=true
-else
-	# Check if sail provider exists
-	if ! python3 -c "import json,sys; d=json.load(open(sys.argv[1])); exit(0 if 'sail' in d.get('providers',{}) else 1)" "$PI_MODELS" 2>/dev/null; then
-		NEEDS_MODELS=true
-	fi
-fi
-
-if [ "$NEEDS_MODELS" = true ]; then
-	echo "[pi-setup] Writing $PI_MODELS with sail provider → $BASE_URL"
-
-	# If models.json exists, merge; otherwise create fresh
-	if [ -f "$PI_MODELS" ] && command -v python3 &>/dev/null; then
-		python3 -c "
-import json, sys
-with open(sys.argv[1]) as f:
-    d = json.load(f)
+# `sail` targets the bare /v1 route (the proxy's DEFAULT_COMPLETION_WINDOW);
+# `sail-balanced` pins the balanced window explicitly. A missing file starts
+# as {}; a file that does not parse stops the script and is left untouched.
+python3 -c "
+import json, os, sys
+path, base = sys.argv[1], sys.argv[2].rstrip('/')
+d = {}
+if os.path.exists(path):
+    with open(path) as f:
+        d = json.load(f)
 providers = d.setdefault('providers', {})
-base = sys.argv[2].rstrip('/')
+if 'sail' in providers:
+    sys.exit(0)
 if base.endswith('/v1'):
     base = base[:-3]
 providers['sail'] = {
@@ -68,72 +58,31 @@ providers['sail-balanced'] = {
     'apiKey': 'sail',
     'models': []
 }
-with open(sys.argv[1], 'w') as f:
+with open(path, 'w') as f:
     json.dump(d, f, indent=2)
+print('[pi-setup] Wrote ' + path + ' with sail provider -> ' + base + '/v1')
 " "$PI_MODELS" "$BASE_URL"
-	else
-		cat >"$PI_MODELS" <<EOF
-{
-  "providers": {
-    "sail": {
-      "baseUrl": "${BASE_URL}",
-      "api": "openai-completions",
-      "apiKey": "sail",
-      "models": []
-    },
-    "sail-balanced": {
-      "baseUrl": "${BALANCED_URL}",
-      "api": "openai-completions",
-      "apiKey": "sail",
-      "models": []
-    }
-  }
-}
-EOF
-	fi
-fi
 
 # ─── auth.json ──────────────────────────────────────────────────────────────
 
-NEEDS_AUTH=false
-
-if [ ! -f "$PI_AUTH" ]; then
-	NEEDS_AUTH=true
-else
-	# Check if sail key exists
-	if ! python3 -c "import json,sys; d=json.load(open(sys.argv[1])); exit(0 if 'sail' in d else 1)" "$PI_AUTH" 2>/dev/null; then
-		NEEDS_AUTH=true
-	fi
-fi
-
-if [ "$NEEDS_AUTH" = true ]; then
-	if [ -z "$API_KEY" ]; then
-		echo "[pi-setup] WARNING: No API key set (PI_SAIL_API_KEY or SAIL_API_KEY). pi SDK calls may fail."
-		API_KEY="missing"
-	fi
-
-	echo "[pi-setup] Writing $PI_AUTH with sail API key"
-
-	if [ -f "$PI_AUTH" ] && command -v python3 &>/dev/null; then
-		python3 -c "
-import json, sys
-with open(sys.argv[1]) as f:
-    d = json.load(f)
-d['sail'] = {'type': 'api_key', 'key': sys.argv[2]}
-d['sail-balanced'] = {'type': 'api_key', 'key': sys.argv[2]}
-with open(sys.argv[1], 'w') as f:
+python3 -c "
+import json, os, sys
+path, key = sys.argv[1], sys.argv[2]
+d = {}
+if os.path.exists(path):
+    with open(path) as f:
+        d = json.load(f)
+if 'sail' in d:
+    sys.exit(0)
+if not key:
+    print('[pi-setup] WARNING: No API key set (PI_SAIL_API_KEY or SAIL_API_KEY). pi calls may fail.')
+    key = 'missing'
+d['sail'] = {'type': 'api_key', 'key': key}
+d['sail-balanced'] = {'type': 'api_key', 'key': key}
+with open(path, 'w') as f:
     json.dump(d, f, indent=2)
+os.chmod(path, 0o600)
+print('[pi-setup] Wrote ' + path + ' with sail API key')
 " "$PI_AUTH" "$API_KEY"
-	else
-		cat >"$PI_AUTH" <<EOF
-{
-  "sail": { "type": "api_key", "key": "${API_KEY}" },
-  "sail-balanced": { "type": "api_key", "key": "${API_KEY}" }
-}
-EOF
-	fi
 
-	chmod 600 "$PI_AUTH"
-fi
-
-echo "[pi-setup] Done. pi SDK will use sail provider at ${BASE_URL}"
+echo "[pi-setup] Done. The pi CLI will use the sail provider at ${BASE_URL}"
