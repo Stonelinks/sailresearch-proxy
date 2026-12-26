@@ -524,6 +524,6 @@ describe("scrapePricing", () => {
       Promise.resolve(new Response("Not Found", { status: 404 })),
     ) as any;
 
-    expect(scrapePricing()).rejects.toThrow("Failed to fetch");
+    await expect(scrapePricing()).rejects.toThrow("Failed to fetch");
   });
 });

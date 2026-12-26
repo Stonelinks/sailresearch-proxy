@@ -101,6 +101,9 @@ export async function forwardToSail(opts: {
       },
       body: JSON.stringify(sailBody),
       signal: opts.clientSignal,
+      // Bun's fetch gives up after 5 minutes without data, and a
+      // non-streaming completion can be silent for longer than that.
+      timeout: false,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

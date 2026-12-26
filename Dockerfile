@@ -1,6 +1,6 @@
 # -- build stage --
 # Pinned: bump deliberately; a floating tag let rebuilds change Bun with no commit.
-FROM oven/bun:1.4.5 AS build
+FROM oven/bun:1.5.0 AS build
 WORKDIR /app
 
 COPY package.json bun.lock ./
@@ -34,7 +34,7 @@ RUN cd frontend && bun run test
 RUN touch /tests-passed
 
 # -- runtime stage --
-FROM oven/bun:1.4.5
+FROM oven/bun:1.5.0
 ARG GIT_COMMIT=unknown
 WORKDIR /app
 
