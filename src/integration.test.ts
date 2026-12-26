@@ -5,10 +5,12 @@
  *
  * The suite is skipped unless opted in: SAIL_LIVE_INTEGRATION=1 runs the
  * asap tests, SAIL_SLOW_INTEGRATION=1 runs those plus the scheduled windows
- * (balanced/flex), which Sail serves synchronously but may take minutes to
- * schedule. It also needs a real SAIL_API_KEY; the placeholder `test` counts
- * as no key. bin/check does not run it, because Sail latency and 5xx
- * responses would make the gate fail at random.
+ * (balanced/flex). Balanced is served synchronously but may take minutes to
+ * schedule; flex is served by the proxy's background-Responses emulation
+ * (Chat Completions and Responses only, not Messages). It also needs a real
+ * SAIL_API_KEY; the placeholder `test` counts as no key. bin/check does not
+ * run it, because Sail latency and 5xx responses would make the gate fail at
+ * random.
  *
  * Which windows a model supports varies over time, so the slow tests
  * discover a supporting model per window from Sail's structured
@@ -645,7 +647,8 @@ print(f"OK: {len(chunks)} chunks")
 
   // ── Slow scheduled-window tests (opt-in) ────────────────────────────────
   //
-  // Sail now serves these synchronously; each test discovers a model that
+  // Balanced is served synchronously by Sail; flex is emulated by the proxy
+  // for Chat Completions and Responses only. Each test discovers a model that
   // supports the window and skips (with a log line) when none does.
 
   const SLOW_WINDOWS: CompletionWindow[] = ["balanced", "flex"];
@@ -713,20 +716,19 @@ print(f"OK: {len(chunks)} chunks")
     }
   });
 
+  // Messages on flex is not emulated (Sail returns its 400), so balanced only.
   describe.skipIf(!runSlow)("scheduled windows (Messages API)", () => {
-    for (const window of SLOW_WINDOWS) {
-      test(`${window} Messages API returns 200 with Anthropic format`, async () => {
-        const r = await firstSupportedResult((m) => sendMessages(window, m));
-        if (!r) {
-          console.warn(`[slow] no model supports window=${window}; skipped`);
-          return;
-        }
-        expect(r.status).toBe(200);
-        expect(r.body.type).toBe("message");
-        expect(r.body.role).toBe("assistant");
-        expect(r.body.content).toBeDefined();
-      }, 600_000);
-    }
+    test("balanced Messages API returns 200 with Anthropic format", async () => {
+      const r = await firstSupportedResult((m) => sendMessages("balanced", m));
+      if (!r) {
+        console.warn("[slow] no model supports window=balanced; skipped");
+        return;
+      }
+      expect(r.status).toBe(200);
+      expect(r.body.type).toBe("message");
+      expect(r.body.role).toBe("assistant");
+      expect(r.body.content).toBeDefined();
+    }, 600_000);
   });
 
   // ── Slow SDK scheduled-window smoke tests (opt-in) ──────────────────────

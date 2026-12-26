@@ -2,8 +2,10 @@
  * Thin forwarder to Sail's native API. The proxy's only remaining inference
  * job: resolve the completion window (URL prefix > header > body metadata >
  * default), inject it as `metadata.completion_window`, and pass the request
- * through verbatim — Sail handles all windows natively on its synchronous
- * endpoints, including SSE streaming.
+ * through verbatim. Sail serves asap and balanced on its synchronous
+ * endpoints, including SSE streaming. Chat Completions and Responses on flex
+ * go through services/flex.ts instead; Messages on flex is forwarded as is,
+ * and Sail answers it with a 400.
  *
  * No retries: these are non-idempotent, potentially minutes-long inference
  * requests; a retry could double-bill a generation. No proxy-side timeout:
