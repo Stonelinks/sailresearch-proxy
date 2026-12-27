@@ -400,6 +400,9 @@ export async function smokeTestPreset(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
+      // Bun's fetch gives up after about 5 minutes without data, which would
+      // cut a slow flex smoke test short; the signal above is the only limit.
+      timeout: false,
     });
 
     if (!res.ok) {
