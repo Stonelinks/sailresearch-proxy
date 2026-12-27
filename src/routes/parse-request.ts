@@ -58,6 +58,17 @@ export async function parseRequest(
     };
   }
 
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    log.debug(`[${opts.routeName}] JSON body is not an object`);
+    return {
+      error: openAIError(
+        400,
+        "Request body must be a JSON object",
+        "invalid_request_error",
+      ),
+    };
+  }
+
   if (!body.model) {
     return {
       error: openAIError(

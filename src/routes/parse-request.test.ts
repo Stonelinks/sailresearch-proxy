@@ -70,6 +70,23 @@ describe("parseRequest", () => {
     expect(result.error.status).toBe(400);
   });
 
+  test.each([
+    ["null", "null"],
+    ["an array", "[1,2]"],
+    ["a string", '"hello"'],
+    ["a number", "7"],
+  ])("returns 400 when the JSON body is %s", async (_name, raw) => {
+    config.proxyApiKey = "";
+    const result = await parseRequest(makeRequest(raw), {
+      routeName: "test",
+    });
+    expect("error" in result).toBe(true);
+    if (!("error" in result)) return;
+    expect(result.error.status).toBe(400);
+    const json: any = await result.error.json();
+    expect(json.error.type).toBe("invalid_request_error");
+  });
+
   test("returns 400 when model is missing", async () => {
     config.proxyApiKey = "";
     const req = makeRequest({});
