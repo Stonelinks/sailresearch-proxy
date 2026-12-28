@@ -312,17 +312,38 @@ Non-reasoning model:
 Reasoning model:
 {"contextSize": 262144, "samplingPresets": [{"name": "default", "description": "General purpose", "params": {"temperature": 0.7, "top_p": 0.95}}], "description": "A reasoning model by ...", "source": "https://huggingface.co/org/model", "reasoning": true, "thinkingLevelMap": {"off": null, "minimal": null, "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh"}}`;
 
+/** Every served model publishes a context size, so a reply without one means the
+ *  research failed. Storing it would replace good data with nulls. */
+function parseUsableReply(raw: string): ModelResearchResult {
+  const result = parseAndValidatePiOutput(raw);
+  const size = result.contextSize ?? 0;
+  if (!Number.isInteger(size) || size <= 0) {
+    throw new Error(`no usable contextSize (got ${result.contextSize})`);
+  }
+  return result;
+}
+
+function isUsableReply(raw: string): boolean {
+  try {
+    parseUsableReply(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Throws when no research model gave a usable reply. */
 export async function runPiResearch(
   modelId: string,
 ): Promise<ModelResearchResult> {
   const prompt = PI_PROMPT_TEMPLATE(modelId);
 
-  const stdout = await runPiPrompt(prompt, (t) => extractJson(t) !== null);
+  const stdout = await runPiPrompt(prompt, isUsableReply);
 
   log.debug(`[pi-research] raw output for ${modelId}: ${stdout.slice(0, 300)}`);
 
   try {
-    return parseAndValidatePiOutput(stdout);
+    return parseUsableReply(stdout);
   } catch (e) {
     log.warn(
       `[pi-research] unusable reply for ${modelId}: ${e instanceof Error ? e.message : e}; raw reply: ${stdout.slice(0, 500)}`,

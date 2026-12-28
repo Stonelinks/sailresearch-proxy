@@ -66,7 +66,8 @@ export const config = {
     // interactive-latency calls. The research models must support this window.
     window: windowEnv("RESEARCH_WINDOW", "asap"),
     // Models the pi research agent runs on, in preference order. The next
-    // one is tried only when Sail reports the current one out of capacity.
+    // one is tried when Sail reports the current one out of capacity or its
+    // session gives no usable answer.
     // Every model listed must support the research window.
     models: env("RESEARCH_MODELS", "zai-org/GLM-5.3,moonshotai/Kimi-K3.1-Pro")
       .split(",")

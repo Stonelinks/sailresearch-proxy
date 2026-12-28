@@ -120,9 +120,10 @@ function makeResourceLoader(systemPrompt = SYSTEM_PROMPT) {
 }
 
 /**
- * Run one prompt and return the assistant's text. Throws when the final
- * assistant message ended with stopReason "error" (provider or config
- * failure) instead of returning "" for the caller to misreport. Throws
+ * Run one prompt and return the text of the last assistant message, "" when it
+ * has none. Text written next to a tool call is not part of the answer. Throws
+ * when that message ended with stopReason "error" (provider or config failure)
+ * instead of returning "" for the caller to misreport. Throws
  * FailedAttemptError when no web_fetch succeeded, since the answer is then
  * blank or from memory, or when the model would not stop calling tools.
  */
@@ -135,29 +136,19 @@ async function promptText(
   let toolCalls = 0;
   let fetched = false;
   session.subscribe((event) => {
-    if (
-      event.type === "message_update" &&
-      event.assistantMessageEvent.type === "text_delta"
-    ) {
-      text += event.assistantMessageEvent.delta;
-    } else if (event.type === "tool_execution_start") {
+    if (event.type === "tool_execution_start") {
       if (++toolCalls === ABORT_AT_TOOL_CALL) void session.abort();
     } else if (event.type === "tool_execution_end") {
       // web_fetch is the only tool, and a call to any other is an error.
       if (!event.isError) fetched = true;
     } else if (event.type === "message_end") {
       const msg = event.message;
-      if (msg && msg.role === "assistant") {
+      if (msg.role === "assistant") {
         lastAssistant = msg;
-        // Fallback: if no text_delta events were captured (e.g. non-streaming
-        // response or single-chunk delivery), extract text from the final message.
-        if (text.length === 0) {
-          for (const part of msg.content ?? []) {
-            if (part && (part as any).type === "text") {
-              text += (part as any).text ?? "";
-            }
-          }
-        }
+        // Replaces the text of earlier turns and of attempts pi retried.
+        text = msg.content
+          .map((part) => (part.type === "text" ? part.text : ""))
+          .join("");
       }
     }
   });
@@ -193,8 +184,8 @@ async function promptText(
  * when `accept` is given and returns false for the reply (e.g. a model that
  * answered with a chat-template fragment instead of JSON). Any other error is
  * thrown as-is, and so is the last model's. When the last model's reply is
- * rejected it is returned anyway, for the caller to report. Each model gets
- * pi's own retries first (2 retries, 2s then 4s backoff).
+ * rejected it is returned anyway, so the caller must check it again and report
+ * it. Each model gets pi's own retries first (2 retries, 2s then 4s backoff).
  *
  * The model's only tool is web_fetch: no shell and no file access. No
  * extensions, no session persistence.

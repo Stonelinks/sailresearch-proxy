@@ -3,7 +3,10 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { config } from "./config.ts";
+import * as docsScraper from "./docs-scraper.ts";
+import { researchAndUpsertOne } from "./graphql/research-models-runner.ts";
 import { runPiPrompt } from "./pi-session.ts";
+import * as researchModels from "./research-models.ts";
 import { runPiResearch } from "./research-models.ts";
 
 // One fake upstream for the file: pi-session reads config when it first
@@ -63,7 +66,11 @@ function sse(text: string): Response {
   return stream({ role: "assistant", content: text }, "stop");
 }
 
-function stream(message: object, finishReason: string): Response {
+function stream(
+  message: object | object[],
+  finishReason: string | null,
+  end = "data: [DONE]\n\n",
+): Response {
   const chunk = (delta: object, finish: string | null) =>
     `data: ${JSON.stringify({
       id: "c1",
@@ -73,15 +80,21 @@ function stream(message: object, finishReason: string): Response {
       choices: [{ index: 0, delta, finish_reason: finish }],
     })}\n\n`;
   return new Response(
-    chunk(message, null) + chunk({}, finishReason) + "data: [DONE]\n\n",
+    [message]
+      .flat()
+      .map((m) => chunk(m, null))
+      .join("") +
+      chunk({}, finishReason) +
+      end,
     { headers: { "content-type": "text/event-stream" } },
   );
 }
 
-function toolCall(name: string, args: object): Response {
+function toolCall(name: string, args: object, content?: string): Response {
   return stream(
     {
       role: "assistant",
+      content,
       tool_calls: [
         {
           index: 0,
@@ -95,16 +108,17 @@ function toolCall(name: string, args: object): Response {
   );
 }
 
-const webFetch = () =>
-  toolCall("web_fetch", {
-    url: "https://huggingface.co/x/y/raw/main/README.md",
-  });
+const webFetch = (content?: string) =>
+  toolCall(
+    "web_fetch",
+    { url: "https://huggingface.co/x/y/raw/main/README.md" },
+    content,
+  );
+const hasFetched = () =>
+  bodies.at(-1).messages.some((m: any) => m.role === "tool");
 
 /** Reply with `text` once the session has made a web_fetch call. */
-const fetchThen = (text: string) =>
-  bodies.at(-1).messages.some((m: any) => m.role === "tool")
-    ? sse(text)
-    : webFetch();
+const fetchThen = (text: string) => (hasFetched() ? sse(text) : webFetch());
 
 test("runPiPrompt rejects with a pi SDK error instead of returning empty text", async () => {
   handle = () =>
@@ -150,6 +164,123 @@ test("research reports 'No JSON object found' when every model replies without J
   expect([...new Set(seen)]).toEqual(["first/model", "second/model"]);
 }, 60_000);
 
+const blank = JSON.stringify({
+  contextSize: null,
+  samplingPresets: [],
+  description: null,
+  source: null,
+  reasoning: null,
+  thinkingLevelMap: null,
+});
+
+test.each([
+  ["blank", blank],
+  ["zero contextSize", '{"contextSize": 0}'],
+  ["negative contextSize", '{"contextSize": -1}'],
+  ["fractional contextSize", '{"contextSize": 0.5}'],
+  ["non-numeric contextSize", '{"contextSize": "1000"}'],
+  ["invalid JSON", "{contextSize: 1000}"],
+])(
+  "research falls through to the next model on a reply with %s",
+  async (_name, reply) => {
+    handle = (model) => fetchThen(model === "first/model" ? reply : json);
+    expect((await runPiResearch("x/y")).contextSize).toBe(1000);
+    expect([...new Set(seen)]).toEqual(["first/model", "second/model"]);
+  },
+  60_000,
+);
+
+test.each([blank, "Fetching {README, config}."])(
+  "text next to a tool call is not part of the answer: %s",
+  async (note) => {
+    handle = () => (hasFetched() ? sse(json) : webFetch(note));
+    expect(await runPiPrompt("hi")).toBe(json);
+    expect((await runPiResearch("x/y")).contextSize).toBe(1000);
+    expect([...new Set(seen)]).toEqual(["first/model"]);
+  },
+  60_000,
+);
+
+test("a final message without text is rejected, not replaced by earlier text", async () => {
+  handle = (model) =>
+    model === "second/model"
+      ? fetchThen(json)
+      : hasFetched()
+        ? sse("")
+        : webFetch('{"contextSize": 5}');
+  expect((await runPiResearch("x/y")).contextSize).toBe(1000);
+  expect([...new Set(seen)]).toEqual(["first/model", "second/model"]);
+}, 60_000);
+
+test("research fails when every model's final message has no text", async () => {
+  handle = () => (hasFetched() ? sse("") : webFetch(json));
+  await expect(runPiResearch("x/y")).rejects.toThrow(/No JSON object found/);
+}, 60_000);
+
+test("final text interrupted by reasoning is returned whole", async () => {
+  handle = () =>
+    hasFetched()
+      ? stream(
+          [
+            { role: "assistant", content: json.slice(0, 10) },
+            { reasoning_content: "hmm" },
+            { content: json.slice(10) },
+          ],
+          "stop",
+        )
+      : webFetch();
+  expect(await runPiPrompt("hi")).toBe(json);
+}, 60_000);
+
+test("text of an attempt that failed and was retried is dropped", async () => {
+  let failed = false;
+  handle = () => {
+    if (!hasFetched()) return webFetch();
+    if (failed) return sse(json);
+    failed = true;
+    return stream(
+      { role: "assistant", content: '{"contextSize": 5}' },
+      null,
+      'data: {"error":{"message":"503 service unavailable"}}\n\n',
+    );
+  };
+  expect(await runPiPrompt("hi")).toBe(json);
+  expect(failed).toBe(true);
+  expect(seen).toEqual(["first/model", "first/model", "first/model"]);
+}, 60_000);
+
+test("a usable reply from the first model is kept", async () => {
+  handle = () => fetchThen(json);
+  expect((await runPiResearch("x/y")).contextSize).toBe(1000);
+  expect([...new Set(seen)]).toEqual(["first/model"]);
+}, 60_000);
+
+test("research fails and writes no row when every model's reply is blank", async () => {
+  const failed = { presetName: "", thinkingLevel: null, ok: false };
+  const probe = Promise.resolve(failed);
+  const upsert = spyOn(researchModels, "upsertModelMeta").mockResolvedValue();
+  const spies = [
+    upsert,
+    spyOn(docsScraper, "scrapePricing").mockResolvedValue(new Map()),
+    spyOn(docsScraper, "scrapeModelCapabilities").mockResolvedValue(new Map()),
+    spyOn(researchModels, "probeWindows").mockReturnValue({
+      asap: probe,
+      balanced: probe,
+      flex: probe,
+    }),
+  ];
+  try {
+    handle = () => fetchThen(blank);
+    await expect(researchAndUpsertOne("x/y")).rejects.toThrow(
+      /no usable contextSize/,
+    );
+    expect([...new Set(seen)]).toEqual(["first/model", "second/model"]);
+    expect(upsert).not.toHaveBeenCalled();
+  } finally {
+    for (const s of spies) s.mockRestore();
+  }
+}, 60_000);
+
 test("JSON answered without a fetch fails over to the next model", async () => {
   handle = (model) => (model === "first/model" ? sse(json) : fetchThen(json));
   expect((await runPiResearch("x/y")).contextSize).toBe(1000);
@@ -173,7 +304,7 @@ test("a fetch that errors does not count as having read anything", async () => {
 }, 60_000);
 
 test("a model that never stops calling the tool is aborted at call 16", async () => {
-  handle = webFetch;
+  handle = () => webFetch();
   await expect(runPiPrompt("hi")).rejects.toThrow(
     /aborted after 16 tool calls/,
   );
@@ -188,7 +319,7 @@ test("the model is offered only web_fetch, and a bash call runs nothing", async 
     handle = () =>
       [
         () => toolCall("bash", { command: `touch ${file}` }),
-        webFetch,
+        () => webFetch(),
         () => sse(json),
       ][bodies.length - 1]!();
     expect(await runPiPrompt("hi")).toBe(json);
