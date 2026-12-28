@@ -297,6 +297,12 @@ const PI_PROMPT_TEMPLATE = (modelId: string) =>
 
 Do NOT include pricing — that is scraped separately from the Sail docs.
 
+Do not answer from memory. Your only tool is web_fetch, which reads text files from huggingface.co. Before answering, fetch:
+- https://huggingface.co/${modelId}/raw/main/README.md — the model card: what the model is, recommended sampling parameters, reasoning levels
+- https://huggingface.co/${modelId}/raw/main/config.json — the context size is max_position_embeddings, sometimes nested under text_config
+- https://huggingface.co/${modelId}/raw/main/generation_config.json — default sampling parameters; a 404 is normal
+If the model reasons and the card does not say which levels it accepts or whether reasoning can be turned off, also fetch https://huggingface.co/${modelId}/raw/main/chat_template.jinja. If the card names a base model and lacks some of these facts, fetch the same files for the base model. If the model's top reasoning level is called "max", put it under "xhigh". Use null, or an empty array for samplingPresets, for anything the files do not say.
+
 Return ONLY the JSON object, no markdown fences, no commentary. Examples:
 
 Non-reasoning model:

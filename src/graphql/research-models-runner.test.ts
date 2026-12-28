@@ -55,8 +55,10 @@ async function statusesWithin(ms: number) {
 }
 
 describe("researchAndUpsertOne", () => {
-  test("publishes 'failed' as soon as pi research rejects, with the window probes still running", async () => {
+  test("publishes 'failed' as soon as pi research rejects, with the window probes still running, and writes no row", async () => {
+    const upsert = spyOn(researchModels, "upsertModelMeta").mockResolvedValue();
     spies.push(
+      upsert,
       spyOn(researchModels, "probeWindows").mockReturnValue({
         asap: never,
         balanced: never,
@@ -70,6 +72,7 @@ describe("researchAndUpsertOne", () => {
     await expect(researchAndUpsertOne("m-fail")).rejects.toThrow("503");
     expect(await statusesWithin(10)).toEqual(["started", "failed"]);
     expect(events[1]!.error).toContain("model_capacity_unavailable");
+    expect(upsert).not.toHaveBeenCalled();
   });
 
   test("publishes 'completed' once asap is confirmed, and saves the windows when the flex probe answers", async () => {

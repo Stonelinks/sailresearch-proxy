@@ -80,7 +80,8 @@ export const config = {
     smokeTimeoutSlackMs: intEnv("SMOKE_TEST_TIMEOUT_SLACK_MS", MINUTE),
     // Max preset smoke tests in flight at once within a single model.
     presetConcurrency: intEnv("RESEARCH_PRESET_CONCURRENCY", 3),
-    // Cap on docs-scraper page fetches.
+    // Cap on docs-scraper page fetches and on each web_fetch call in a
+    // research session.
     scrapeTimeoutMs: intEnv("SCRAPE_TIMEOUT_MS", 30 * SECOND),
   },
   logging: {
