@@ -15,6 +15,7 @@ import {
   chatCompletionsUrlForWindow,
   firstConfirmedWindow,
   probeWindows,
+  rejectedPresetNames,
   rejectedThinkingLevel,
   saveSupportedWindows,
   smokeTimeoutForWindow,
@@ -202,29 +203,21 @@ async function researchOneWithScrapedData(
     smokeTimeoutForWindow(bestWindow),
   );
 
-  // Filter out presets that failed the base-param smoke test
-  const failedPresetNames = new Set<string>();
-
   for (const sr of smokeResults) {
     if (sr.ok) continue;
-    if (sr.thinkingLevel !== null) {
-      log.warn(
-        `[research-runner] smoke test FAILED: ${modelId} preset="${sr.presetName}" thinkingLevel=${sr.thinkingLevel} — ${sr.error}`,
-      );
-    } else {
-      failedPresetNames.add(sr.presetName);
-      log.warn(
-        `[research-runner] smoke test FAILED: ${modelId} preset="${sr.presetName}" base params — ${sr.error}`,
-      );
-    }
+    log.warn(
+      `[research-runner] smoke test FAILED: ${modelId} preset="${sr.presetName}" ${sr.thinkingLevel !== null ? `thinkingLevel=${sr.thinkingLevel}` : "base params"} — ${sr.error}`,
+    );
   }
 
-  if (failedPresetNames.size > 0) {
+  // Only a preset Sail rejected (400) is removed; other failures keep it.
+  const rejectedPresets = rejectedPresetNames(smokeResults);
+  if (rejectedPresets.size > 0) {
     result.samplingPresets = result.samplingPresets.filter(
-      (p) => !failedPresetNames.has(p.name),
+      (p) => !rejectedPresets.has(p.name),
     );
     log.info(
-      `[research-runner] removed ${failedPresetNames.size} failed presets from ${modelId}: ${[...failedPresetNames].join(", ")}`,
+      `[research-runner] removed ${rejectedPresets.size} rejected presets from ${modelId}: ${[...rejectedPresets].join(", ")}`,
     );
   }
 

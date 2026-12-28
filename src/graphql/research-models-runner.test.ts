@@ -143,6 +143,46 @@ describe("researchAndUpsertOne", () => {
     },
   );
 
+  test.each([
+    [400, ["default"]],
+    [503, ["default", "coding"]],
+  ])(
+    "after a %d for one preset's basic test, stores presets %p",
+    async (status, names) => {
+      const upsert = spyOn(
+        researchModels,
+        "upsertModelMeta",
+      ).mockResolvedValue();
+      const presets = ["default", "coding"].map((name) => ({
+        name,
+        description: "",
+        params: {},
+      }));
+      spies.push(
+        upsert,
+        spyOn(researchModels, "saveSupportedWindows").mockResolvedValue(),
+        spyOn(researchModels, "smokeTestPresets").mockResolvedValue([
+          { ...ok, presetName: "default" },
+          { ...ok, presetName: "coding", ok: false, status },
+        ]),
+        spyOn(researchModels, "probeWindows").mockReturnValue({
+          asap: Promise.resolve(ok),
+          balanced: Promise.resolve(ok),
+          flex: Promise.resolve(ok),
+        }),
+        spyOn(researchModels, "runPiResearch").mockResolvedValue({
+          ...piResult,
+          samplingPresets: presets,
+        }),
+      );
+
+      await researchAndUpsertOne("m-preset");
+      expect(
+        upsert.mock.calls[0]![1].samplingPresets.map((p: any) => p.name),
+      ).toEqual(names);
+    },
+  );
+
   test("saves the research, then reports 'failed' when a docs page could not be read", async () => {
     const upsert = spyOn(researchModels, "upsertModelMeta").mockResolvedValue();
     spies.push(

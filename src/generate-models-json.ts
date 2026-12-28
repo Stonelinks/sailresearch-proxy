@@ -26,6 +26,7 @@ import {
   chatCompletionsUrlForWindow,
   inferThinkingFormat,
   pickBestWindow,
+  rejectedPresetNames,
   rejectedThinkingLevel,
   smokeTimeoutForWindow,
 } from "./research-models.ts";
@@ -80,9 +81,9 @@ With --smoke-test, each preset (and one thinking level for reasoning models)
 is tested by sending a unique arithmetic prompt (e.g. "What is 42 + 17?
 Reply with just the number.") through /v1/chat/completions. Each call uses
 different random numbers, so every request is a distinct prompt and no
-response cached upstream is reused. Failed
-presets are filtered from the output, and a thinking level is turned off when
-Sail rejects it, matching the behavior of model research.
+response cached upstream is reused. Presets
+Sail rejects (HTTP 400) are filtered from the output, and a thinking level is
+turned off when Sail rejects it, matching the behavior of model research.
 
 No apiKey is included — add your own to the output.`);
       process.exit(0);
@@ -520,7 +521,7 @@ function printSmokeTestSummary(results: SmokeRow[]): void {
 /**
  * Smoke test a single model: window compatibility first, then presets +
  * thinking levels through a supported window. Mutates `data` in-place to
- * remove failed presets / disable a rejected thinking level, and returns the
+ * remove rejected presets / disable a rejected thinking level, and returns the
  * display rows for that model.
  *
  * Output is buffered into a single block so concurrent models don't
@@ -590,28 +591,21 @@ async function smokeTestOneModel(
     });
   }
 
-  // Filter out presets that failed the base-param smoke test
-  const failedPresetNames = new Set<string>();
-
   for (const sr of results) {
     if (sr.ok) continue;
-    if (sr.thinkingLevel !== null) {
-      out.push(
-        `  ✗ preset="${sr.presetName}" thinkingLevel=${sr.thinkingLevel} — ${sr.error}`,
-      );
-    } else {
-      failedPresetNames.add(sr.presetName);
-      out.push(`  ✗ preset="${sr.presetName}" base params — ${sr.error}`);
-    }
+    out.push(
+      `  ✗ preset="${sr.presetName}" ${sr.thinkingLevel !== null ? `thinkingLevel=${sr.thinkingLevel}` : "base params"} — ${sr.error}`,
+    );
   }
 
-  // Remove failed presets from the model data
-  if (failedPresetNames.size > 0) {
+  // Only a preset Sail rejected (400) is removed; other failures keep it.
+  const rejectedPresets = rejectedPresetNames(results);
+  if (rejectedPresets.size > 0) {
     data.samplingPresets = data.samplingPresets.filter(
-      (p) => !failedPresetNames.has(p.name),
+      (p) => !rejectedPresets.has(p.name),
     );
     out.push(
-      `  removed ${failedPresetNames.size} failed preset(s): ${[...failedPresetNames].join(", ")}`,
+      `  removed ${rejectedPresets.size} rejected preset(s): ${[...rejectedPresets].join(", ")}`,
     );
   }
 
@@ -628,7 +622,7 @@ async function smokeTestOneModel(
 }
 
 /**
- * Run smoke tests for all models, filtering out failed presets and rejected
+ * Run smoke tests for all models, filtering out rejected presets and rejected
  * thinking levels from the metaMap in-place. Returns the display rows for the summary.
  *
  * Models are smoke tested through a bounded worker pool
@@ -715,9 +709,11 @@ async function main() {
     const hasFailures = smokeRows.some((r) => !r.ok);
     if (hasFailures) {
       console.log(
-        "\nSome smoke tests failed — failed presets and rejected thinking levels",
+        "\nSome smoke tests failed — presets and thinking levels Sail rejected",
       );
-      console.log("have been removed from the generated output.\n");
+      console.log(
+        "have been removed from the generated output; other failures were kept.\n",
+      );
     }
   }
 

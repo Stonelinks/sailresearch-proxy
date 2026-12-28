@@ -3,6 +3,7 @@ import {
   parseAndValidatePiOutput,
   smokeTestPreset,
   smokeTestPresets,
+  rejectedPresetNames,
   rejectedThinkingLevel,
   chatCompletionsUrlForWindow,
   smokeTestWindowCompatibility,
@@ -630,6 +631,36 @@ describe("smokeTestPresets", () => {
 
     expect(results).toHaveLength(2);
     expect(results.every((r) => !r.ok)).toBe(true);
+  });
+});
+
+describe("rejectedPresetNames", () => {
+  const base = (presetName: string, rest: Partial<SmokeTestResult>) => ({
+    presetName,
+    thinkingLevel: null,
+    ok: false,
+    ...rest,
+  });
+
+  test("drops a preset whose basic test got a 400", () => {
+    expect(rejectedPresetNames([base("a", { status: 400 })])).toEqual(
+      new Set(["a"]),
+    );
+  });
+
+  test("keeps a preset after a timeout, a 503 or an empty reply", () => {
+    for (const rest of [
+      { timedOut: true },
+      { status: 503 },
+      { error: "empty response content" },
+    ]) {
+      expect(rejectedPresetNames([base("a", rest)])).toEqual(new Set());
+    }
+  });
+
+  test("ignores a 400 at a thinking level", () => {
+    const atLevel = { ...base("a", { status: 400 }), thinkingLevel: "xhigh" };
+    expect(rejectedPresetNames([atLevel])).toEqual(new Set());
   });
 });
 

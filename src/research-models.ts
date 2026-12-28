@@ -615,6 +615,19 @@ export async function smokeTestPresets(
 }
 
 /**
+ * Names of the presets whose basic test (no thinking level) got a 400, which
+ * is how Sail rejects a preset's parameters. A timeout, capacity error or
+ * empty reply says nothing about the parameters, so those presets stay.
+ */
+export function rejectedPresetNames(results: SmokeTestResult[]): Set<string> {
+  return new Set(
+    results
+      .filter((r) => r.thinkingLevel === null && r.status === 400)
+      .map((r) => r.presetName),
+  );
+}
+
+/**
  * The thinking level that `smokeTestPresets` results show to be unsupported,
  * or null. That takes a 400 for a preset that works without the level, and no
  * preset that works with it. Timeouts, capacity errors and empty replies say
