@@ -135,6 +135,7 @@ type ThinkingLevel = (typeof VALID_THINKING_LEVELS)[number];
 
 function validateThinkingLevelMap(
   raw: unknown,
+  reasoning: boolean,
 ): Record<string, string | null> | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -147,13 +148,21 @@ function validateThinkingLevelMap(
     } else if (typeof val === "string") {
       // The research LLM sometimes invents provider-specific values
       // ("enabled"/"disabled"), but Sail's reasoning_effort only accepts
-      // none|minimal|low|medium|high|xhigh. Keep only the supported/
+      // none|minimal|low|medium|high|xhigh|max. Keep only the supported/
       // unsupported signal from research and normalize the wire value.
       map[key] = key === "off" ? "none" : key;
     }
     // skip non-string non-null values
   }
-  return Object.keys(map).length > 0 ? map : null;
+  // Sail treats "max" as another name for "xhigh".
+  if (typeof (raw as Record<string, unknown>).max === "string") {
+    map.xhigh = "xhigh";
+  }
+  if (Object.keys(map).length === 0) return null;
+  // A model whose thinking is only on or off has no named levels, so research
+  // marks them all unsupported. pi needs one level to turn thinking on.
+  if (reasoning && !highestThinkingLevel(map)) map.high = "high";
+  return map;
 }
 
 /**
@@ -270,7 +279,10 @@ export function parseAndValidatePiOutput(raw: string): ModelResearchResult {
     typeof obj.reasoning === "boolean" ? obj.reasoning : false;
 
   // thinkingLevelMap
-  const thinkingLevelMap = validateThinkingLevelMap(obj.thinkingLevelMap);
+  const thinkingLevelMap = validateThinkingLevelMap(
+    obj.thinkingLevelMap,
+    reasoning,
+  );
 
   return {
     contextSize,
@@ -361,6 +373,8 @@ export interface SmokeTestResult {
   error?: string;
   /** True when the request hit the client-side timeout rather than failing. */
   timedOut?: boolean;
+  /** HTTP status of an error answer. */
+  status?: number;
 }
 
 /**
@@ -389,11 +403,37 @@ function uniqueSmokePrompt(): string {
 }
 
 /**
+ * Infer the thinkingFormat compat value based on the model's org/family.
+ * See pi docs: https://pi.dev/docs/latest/models#openai-compatibility
+ */
+export function inferThinkingFormat(modelId: string): string | undefined {
+  if (modelId.startsWith("zai-org/")) return "zai";
+  if (modelId.startsWith("deepseek-ai/")) return "deepseek";
+  if (modelId.startsWith("Qwen/")) return "qwen";
+  return undefined;
+}
+
+/** The fields pi sends to turn thinking on with the generated config. */
+function thinkingParams(modelId: string, effort: string) {
+  const format = inferThinkingFormat(modelId);
+  return {
+    reasoning_effort: effort,
+    ...(format === "qwen" && { enable_thinking: true }),
+    ...(format === "deepseek" && { thinking: { type: "enabled" } }),
+    ...(format === "zai" && {
+      thinking: { type: "enabled", clear_thinking: false },
+    }),
+  };
+}
+
+/**
  * Smoke test a single preset + optional thinking level by sending a unique
  * arithmetic prompt through the proxy's /v1/chat/completions endpoint.
  * Each call uses a different prompt (e.g. "What is 42 + 17? Reply with just
  * the number.") so no response cached upstream is reused.
  *
+ * @param thinkingLevel  The value to send, i.e. what the thinkingLevelMap
+ *                holds for a level, not the level's key.
  * @param baseUrl  Full URL for the chat completions endpoint.
  *                Defaults to `http://127.0.0.1:{port}/v1/chat/completions`.
  * @param timeoutMs  Client-side cap on the request, defaulting to the proxy
@@ -419,7 +459,7 @@ export async function smokeTestPreset(
   };
 
   if (thinkingLevel) {
-    body.reasoning_effort = thinkingLevel;
+    Object.assign(body, thinkingParams(modelId, thinkingLevel));
   }
 
   try {
@@ -448,6 +488,7 @@ export async function smokeTestPreset(
         presetName: "",
         thinkingLevel,
         ok: false,
+        status: res.status,
         error: errorDetail,
       };
     }
@@ -487,8 +528,8 @@ export async function smokeTestPreset(
 }
 
 /**
- * Find the highest non-null thinking level value from a thinkingLevelMap.
- * Returns null if no valid level found.
+ * Find the highest thinking level with a non-null value in a thinkingLevelMap.
+ * Returns the level's key, or null if no valid level found.
  */
 function highestThinkingLevel(
   thinkingLevelMap: Record<string, string | null>,
@@ -506,7 +547,8 @@ function highestThinkingLevel(
 /**
  * Smoke test all presets for a model. For each preset, tests base params
  * and (for reasoning models) one thinking level. Returns results for each
- * combination, with presetName filled in.
+ * combination, with presetName filled in and thinkingLevel set to the level's
+ * key in the map.
  *
  * Test cases run through a bounded pool (`config.research.presetConcurrency`)
  * so a single model's presets don't flood Sail. Result order matches the
@@ -548,11 +590,12 @@ export async function smokeTestPresets(
       const result = await smokeTestPreset(
         modelId,
         preset.params,
-        thinkingLevel,
+        thinkingLevel && thinkingLevelMap![thinkingLevel],
         baseUrl,
         timeoutMs,
       );
       result.presetName = preset.name;
+      result.thinkingLevel = thinkingLevel;
       return result;
     },
   );
@@ -569,6 +612,28 @@ export async function smokeTestPresets(
             s.reason instanceof Error ? s.reason.message : String(s.reason),
         },
   );
+}
+
+/**
+ * The thinking level that `smokeTestPresets` results show to be unsupported,
+ * or null. That takes a 400 for a preset that works without the level, and no
+ * preset that works with it. Timeouts, capacity errors and empty replies say
+ * nothing about the level, and neither does a preset that fails on its own.
+ */
+export function rejectedThinkingLevel(
+  results: SmokeTestResult[],
+): string | null {
+  const levelTests = results.filter((r) => r.thinkingLevel !== null);
+  if (levelTests.some((r) => r.ok)) return null;
+  const workingPresets = new Set(
+    results
+      .filter((r) => r.thinkingLevel === null && r.ok)
+      .map((r) => r.presetName),
+  );
+  const rejected = levelTests.find(
+    (r) => r.status === 400 && workingPresets.has(r.presetName),
+  );
+  return rejected?.thinkingLevel ?? null;
 }
 
 // ─── Window compatibility smoke test ──────────────────────────────────────────

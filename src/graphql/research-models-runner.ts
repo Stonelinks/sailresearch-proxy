@@ -15,6 +15,7 @@ import {
   chatCompletionsUrlForWindow,
   firstConfirmedWindow,
   probeWindows,
+  rejectedThinkingLevel,
   saveSupportedWindows,
   smokeTimeoutForWindow,
   type SmokeTestResult,
@@ -203,12 +204,10 @@ async function researchOneWithScrapedData(
 
   // Filter out presets that failed the base-param smoke test
   const failedPresetNames = new Set<string>();
-  const failedThinkingLevels = new Set<string>();
 
   for (const sr of smokeResults) {
     if (sr.ok) continue;
     if (sr.thinkingLevel !== null) {
-      failedThinkingLevels.add(sr.thinkingLevel);
       log.warn(
         `[research-runner] smoke test FAILED: ${modelId} preset="${sr.presetName}" thinkingLevel=${sr.thinkingLevel} — ${sr.error}`,
       );
@@ -229,16 +228,12 @@ async function researchOneWithScrapedData(
     );
   }
 
-  // Remove thinking levels that failed (but the preset base params were ok)
-  if (result.thinkingLevelMap && failedThinkingLevels.size > 0) {
-    for (const level of failedThinkingLevels) {
-      if (level in result.thinkingLevelMap) {
-        result.thinkingLevelMap[level] = null;
-        log.info(
-          `[research-runner] disabled thinking level "${level}" for ${modelId}`,
-        );
-      }
-    }
+  const rejectedLevel = rejectedThinkingLevel(smokeResults);
+  if (result.thinkingLevelMap && rejectedLevel) {
+    result.thinkingLevelMap[rejectedLevel] = null;
+    log.info(
+      `[research-runner] disabled thinking level "${rejectedLevel}" for ${modelId}`,
+    );
   }
 
   const docs = {

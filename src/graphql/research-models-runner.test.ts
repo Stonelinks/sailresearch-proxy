@@ -106,6 +106,43 @@ describe("researchAndUpsertOne", () => {
     expect(save).toHaveBeenCalledWith("m-ok", new Set(["asap", "flex"]));
   });
 
+  test.each([
+    [503, "xhigh"],
+    [400, null],
+  ])(
+    "after a %d for the xhigh test, stores xhigh as %p",
+    async (status, xhigh) => {
+      const upsert = spyOn(
+        researchModels,
+        "upsertModelMeta",
+      ).mockResolvedValue();
+      const base = { ...ok, presetName: "coding" };
+      spies.push(
+        upsert,
+        spyOn(researchModels, "saveSupportedWindows").mockResolvedValue(),
+        spyOn(researchModels, "smokeTestPresets").mockResolvedValue([
+          base,
+          { ...base, thinkingLevel: "xhigh", ok: false, status },
+        ]),
+        spyOn(researchModels, "probeWindows").mockReturnValue({
+          asap: Promise.resolve(ok),
+          balanced: Promise.resolve(ok),
+          flex: Promise.resolve(ok),
+        }),
+        spyOn(researchModels, "runPiResearch").mockResolvedValue({
+          ...piResult,
+          thinkingLevelMap: { high: "high", xhigh: "xhigh" },
+        }),
+      );
+
+      await researchAndUpsertOne("m-level");
+      expect(upsert.mock.calls[0]![1].thinkingLevelMap).toEqual({
+        high: "high",
+        xhigh,
+      });
+    },
+  );
+
   test("saves the research, then reports 'failed' when a docs page could not be read", async () => {
     const upsert = spyOn(researchModels, "upsertModelMeta").mockResolvedValue();
     spies.push(

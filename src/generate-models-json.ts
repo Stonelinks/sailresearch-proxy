@@ -24,11 +24,15 @@ import {
   smokeTestPresets,
   smokeTestWindowCompatibility,
   chatCompletionsUrlForWindow,
+  inferThinkingFormat,
   pickBestWindow,
+  rejectedThinkingLevel,
   smokeTimeoutForWindow,
 } from "./research-models.ts";
 import { config } from "./config.ts";
 import { mapSettledWithLimit } from "./concurrency.ts";
+
+export { inferThinkingFormat };
 
 // ─── CLI arg parsing ────────────────────────────────────────────────────────
 
@@ -76,8 +80,8 @@ is tested by sending a unique arithmetic prompt (e.g. "What is 42 + 17?
 Reply with just the number.") through /v1/chat/completions. Each call uses
 different random numbers, so every request is a distinct prompt and no
 response cached upstream is reused. Failed
-presets and thinking levels are filtered from the output, matching the
-behavior of model research.
+presets are filtered from the output, and a thinking level is turned off when
+Sail rejects it, matching the behavior of model research.
 
 No apiKey is included — add your own to the output.`);
       process.exit(0);
@@ -291,17 +295,6 @@ export function restShapeToModelData(
 }
 
 // ─── Build pi model entries ─────────────────────────────────────────────────
-
-/**
- * Infer the thinkingFormat compat value based on the model's org/family.
- * See pi docs: https://pi.dev/docs/latest/models#openai-compatibility
- */
-export function inferThinkingFormat(modelId: string): string | undefined {
-  if (modelId.startsWith("zai-org/")) return "zai";
-  if (modelId.startsWith("deepseek-ai/")) return "deepseek";
-  if (modelId.startsWith("Qwen/")) return "qwen";
-  return undefined;
-}
 
 /**
  * Build a human-readable name from the model ID and optional preset qualifier.
@@ -519,7 +512,7 @@ function printSmokeTestSummary(results: SmokeRow[]): void {
 /**
  * Smoke test a single model: window compatibility first, then presets +
  * thinking levels through a supported window. Mutates `data` in-place to
- * remove failed presets / disable failed thinking levels, and returns the
+ * remove failed presets / disable a rejected thinking level, and returns the
  * display rows for that model.
  *
  * Output is buffered into a single block so concurrent models don't
@@ -591,12 +584,10 @@ async function smokeTestOneModel(
 
   // Filter out presets that failed the base-param smoke test
   const failedPresetNames = new Set<string>();
-  const failedThinkingLevels = new Set<string>();
 
   for (const sr of results) {
     if (sr.ok) continue;
     if (sr.thinkingLevel !== null) {
-      failedThinkingLevels.add(sr.thinkingLevel);
       out.push(
         `  ✗ preset="${sr.presetName}" thinkingLevel=${sr.thinkingLevel} — ${sr.error}`,
       );
@@ -616,14 +607,10 @@ async function smokeTestOneModel(
     );
   }
 
-  // Disable failed thinking levels
-  if (data.thinkingLevelMap && failedThinkingLevels.size > 0) {
-    for (const level of failedThinkingLevels) {
-      if (level in data.thinkingLevelMap) {
-        data.thinkingLevelMap[level] = null;
-        out.push(`  disabled thinking level "${level}"`);
-      }
-    }
+  const rejectedLevel = rejectedThinkingLevel(results);
+  if (data.thinkingLevelMap && rejectedLevel) {
+    data.thinkingLevelMap[rejectedLevel] = null;
+    out.push(`  disabled thinking level "${rejectedLevel}"`);
   }
 
   const passCount = results.filter((r) => r.ok).length;
@@ -633,8 +620,8 @@ async function smokeTestOneModel(
 }
 
 /**
- * Run smoke tests for all models, filtering out failed presets and thinking
- * levels from the metaMap in-place. Returns the display rows for the summary.
+ * Run smoke tests for all models, filtering out failed presets and rejected
+ * thinking levels from the metaMap in-place. Returns the display rows for the summary.
  *
  * Models are smoke tested through a bounded worker pool
  * (`config.research.maxConcurrent`), mirroring `researchAndUpsertMany`
@@ -720,7 +707,7 @@ async function main() {
     const hasFailures = smokeRows.some((r) => !r.ok);
     if (hasFailures) {
       console.log(
-        "\nSome smoke tests failed — the corresponding presets/thinking levels",
+        "\nSome smoke tests failed — failed presets and rejected thinking levels",
       );
       console.log("have been removed from the generated output.\n");
     }

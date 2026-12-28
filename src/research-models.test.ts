@@ -3,11 +3,13 @@ import {
   parseAndValidatePiOutput,
   smokeTestPreset,
   smokeTestPresets,
+  rejectedThinkingLevel,
   chatCompletionsUrlForWindow,
   smokeTestWindowCompatibility,
   pickBestWindow,
   smokeTimeoutForWindow,
 } from "./research-models.ts";
+import type { SmokeTestResult } from "./research-models.ts";
 import type { CompletionWindow, SamplingPresetInput } from "./types.ts";
 import { config } from "./config.ts";
 
@@ -277,6 +279,29 @@ describe("parseAndValidatePiOutput", () => {
     expect(result.thinkingLevelMap).toEqual({ low: "low" });
   });
 
+  test("gives an on/off reasoning model one level that turns thinking on", () => {
+    const levels = { minimal: null, low: null, medium: null, xhigh: null };
+    const parse = (reasoning: boolean) =>
+      parseAndValidatePiOutput(
+        JSON.stringify({
+          reasoning,
+          thinkingLevelMap: { off: "disabled", ...levels, high: null },
+        }),
+      ).thinkingLevelMap;
+    expect(parse(true)).toEqual({ off: "none", ...levels, high: "high" });
+    expect(parse(false)).toEqual({ off: "none", ...levels, high: null });
+  });
+
+  test('stores a level named "max" under xhigh', () => {
+    const result = parseAndValidatePiOutput(
+      JSON.stringify({
+        reasoning: true,
+        thinkingLevelMap: { high: "high", max: "max", xhigh: null },
+      }),
+    );
+    expect(result.thinkingLevelMap).toEqual({ high: "high", xhigh: "xhigh" });
+  });
+
   test("returns null thinkingLevelMap when absent", () => {
     const result = parseAndValidatePiOutput(
       JSON.stringify({ reasoning: false }),
@@ -516,7 +541,30 @@ describe("smokeTestPresets", () => {
     expect(results[1]!.ok).toBe(false);
   });
 
-  test("removes thinking level from thinkingLevelMap when it fails but base params pass", async () => {
+  test("sends what pi sends for the level, and reports the level's key", async () => {
+    const bodies: any[] = [];
+    globalThis.fetch = mock((_url: any, opts: any) => {
+      bodies.push(JSON.parse(opts.body));
+      return Promise.resolve(
+        Response.json({ choices: [{ message: { content: "42" } }] }),
+      );
+    }) as any;
+
+    const results = await smokeTestPresets("Qwen/test", [defaultPreset], {
+      high: "high",
+      xhigh: "max",
+    });
+
+    const on = bodies.filter((b) => b.reasoning_effort !== undefined);
+    expect(on).toHaveLength(1);
+    expect(on[0]).toMatchObject({
+      reasoning_effort: "max",
+      enable_thinking: true,
+    });
+    expect(results[1]!.thinkingLevel).toBe("xhigh");
+  });
+
+  test("reports the status when a thinking level fails but base params pass", async () => {
     // Key the mock off reasoning_effort presence, not call order — preset
     // tests run concurrently, so arrival order is not guaranteed.
     globalThis.fetch = mock((_url: any, opts: any) => {
@@ -558,6 +606,8 @@ describe("smokeTestPresets", () => {
     expect(results[0]!.ok).toBe(true);
     expect(results[1]!.thinkingLevel).toBe("high");
     expect(results[1]!.ok).toBe(false);
+    expect(results[1]!.status).toBe(400);
+    expect(rejectedThinkingLevel(results)).toBe("high");
   });
 
   test("returns empty results for all-failing presets", async () => {
@@ -580,6 +630,51 @@ describe("smokeTestPresets", () => {
 
     expect(results).toHaveLength(2);
     expect(results.every((r) => !r.ok)).toBe(true);
+  });
+});
+
+describe("rejectedThinkingLevel", () => {
+  const base = (presetName: string, ok = true): SmokeTestResult => ({
+    presetName,
+    thinkingLevel: null,
+    ok,
+  });
+  const level = (
+    presetName: string,
+    rest: Partial<SmokeTestResult>,
+  ): SmokeTestResult => ({
+    presetName,
+    thinkingLevel: "xhigh",
+    ok: false,
+    ...rest,
+  });
+
+  test("needs a 400 for a preset that works without the level", () => {
+    const rejected = level("a", { status: 400 });
+    expect(rejectedThinkingLevel([base("a"), rejected])).toBe("xhigh");
+    expect(rejectedThinkingLevel([base("a", false), rejected])).toBeNull();
+  });
+
+  test("ignores empty replies, timeouts and server errors", () => {
+    for (const rest of [
+      { error: "empty response content" },
+      { timedOut: true },
+      { status: 429 },
+      { status: 503 },
+    ]) {
+      expect(rejectedThinkingLevel([base("a"), level("a", rest)])).toBeNull();
+    }
+  });
+
+  test("keeps a level that works with any preset", () => {
+    expect(
+      rejectedThinkingLevel([
+        base("a"),
+        level("a", { status: 400 }),
+        base("b"),
+        level("b", { ok: true }),
+      ]),
+    ).toBeNull();
   });
 });
 
