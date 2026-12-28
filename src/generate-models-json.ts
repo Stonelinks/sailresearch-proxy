@@ -73,7 +73,8 @@ Each completion window (asap, balanced, flex) becomes a separate provider
 section (sail-asap, sail-balanced, sail-flex), plus a "sail" alias that
 targets the proxy's bare /v1 route (its DEFAULT_COMPLETION_WINDOW). Models
 with multiple sampling presets are broken out by name using the convention:
-"model-id::preset-name" for non-default presets.
+"model-id::preset-name" for non-default presets. Every model also has an entry
+under its plain id, built from the first preset when none is named "default".
 
 With --smoke-test, each preset (and one thinking level for reasoning models)
 is tested by sending a unique arithmetic prompt (e.g. "What is 42 + 17?
@@ -435,19 +436,26 @@ export function buildProvider(
 
     const price = data.pricesByWindow.get(window) ?? null;
 
-    if (data.samplingPresets.length === 0) {
-      // No presets — create a single entry with default values
-      const defaultPreset: PresetWire = {
-        name: "default",
+    // Preset names come from research and need not be unique. The proxy
+    // resolves a `::name` id to the first match, so keep that one.
+    const presets = new Map<string, PresetWire>();
+    for (const preset of data.samplingPresets) {
+      if (!presets.has(preset.name)) presets.set(preset.name, preset);
+    }
+    // Every model gets an entry under its plain id. When no preset is named
+    // "default", the first one supplies it and also keeps its `::name` entry:
+    // the proxy adds a preset's sampling params only for a `::name` id.
+    if (!presets.has("default")) {
+      const plain: PresetWire = {
         description: "Default settings",
         params: {},
+        ...data.samplingPresets[0],
+        name: "default",
       };
-      entries.push(buildPiModelEntry(data, defaultPreset, price));
-    } else {
-      // Create one entry per preset
-      for (const preset of data.samplingPresets) {
-        entries.push(buildPiModelEntry(data, preset, price));
-      }
+      entries.push(buildPiModelEntry(data, plain, price));
+    }
+    for (const preset of presets.values()) {
+      entries.push(buildPiModelEntry(data, preset, price));
     }
   }
 

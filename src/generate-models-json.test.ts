@@ -478,6 +478,30 @@ describe("buildProvider", () => {
     expect(provider!.models[1]!.id).toBe("org/model::creative");
   });
 
+  test("adds a plain-id entry from the first preset when none is named default", () => {
+    const presets = ["coding", "creative", "coding"].map((name, i) => ({
+      name,
+      description: "",
+      params: { max_tokens: 1000 + i },
+    }));
+    const provider = buildProvider(
+      "balanced",
+      new Map([
+        [
+          "org/model",
+          makeModelData({ modelId: "org/model", samplingPresets: presets }),
+        ],
+      ]),
+      "http://localhost:4000/v1",
+    );
+
+    expect(provider!.models.map((m) => [m.id, m.name, m.maxTokens])).toEqual([
+      ["org/model", "Model", 1000],
+      ["org/model::coding", "Model (coding)", 1000],
+      ["org/model::creative", "Model (creative)", 1001],
+    ]);
+  });
+
   test("creates default preset entry for model with no presets", () => {
     const provider = buildProvider(
       "balanced",
