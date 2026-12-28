@@ -19,7 +19,11 @@ import {
   smokeTimeoutForWindow,
   type SmokeTestResult,
 } from "../research-models.ts";
-import { scrapeModelCapabilities, scrapePricing } from "../docs-scraper.ts";
+import {
+  scrapeModelCapabilities,
+  scrapePricing,
+  type ModelCapabilities,
+} from "../docs-scraper.ts";
 import { log } from "../../shared/logger.ts";
 import type { ModelPriceInput, SamplingPresetInput } from "../types.ts";
 import { config } from "../config.ts";
@@ -30,35 +34,28 @@ import { researchTracker } from "./research-tracker.ts";
 
 interface ScrapedData {
   prices: Map<string, ModelPriceInput[]>;
-  capabilities: Map<string, { supportsImage: boolean; reasoning: boolean }>;
+  capabilities: Map<string, ModelCapabilities>;
+  /** One message per docs page that could not be read. */
+  errors: string[];
 }
 
 /**
- * Scrape docs once. Returns empty maps on failure so callers don't need
- * to handle null.
+ * Scrape docs once. A page that cannot be read gives an empty map and an entry
+ * in `errors`; research still runs, and each model then reports the failure.
  */
 async function scrapeDocs(): Promise<ScrapedData> {
-  let prices: Map<string, ModelPriceInput[]> = new Map();
-  let capabilities: Map<
-    string,
-    { supportsImage: boolean; reasoning: boolean }
-  > = new Map();
-
-  try {
-    prices = await scrapePricing();
-  } catch (err) {
+  const errors: string[] = [];
+  const failed = (err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err);
-    log.warn(`[research-runner] pricing scrape failed: ${msg}`);
-  }
-
-  try {
-    capabilities = await scrapeModelCapabilities();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    log.warn(`[research-runner] capability scrape failed: ${msg}`);
-  }
-
-  return { prices, capabilities };
+    log.warn(`[research-runner] docs scrape failed: ${msg}`);
+    errors.push(msg);
+    return new Map();
+  };
+  return {
+    prices: await scrapePricing().catch(failed),
+    capabilities: await scrapeModelCapabilities().catch(failed),
+    errors,
+  };
 }
 
 // ─── Single model research ───────────────────────────────────────────────────
@@ -168,8 +165,8 @@ async function researchOneWithScrapedData(
 ): Promise<void> {
   log.info(`[research-runner] researching ${modelId}`);
 
-  // The old ModelMeta row stays until upsertModelMeta replaces it (every
-  // field, presets and prices), so a failed run keeps the last good data.
+  // The old ModelMeta row stays until upsertModelMeta updates it, so a failed
+  // run keeps the last good data.
 
   // Run pi research (contextSize, samplingPresets, description, source) and
   // the window compatibility probes concurrently. Research waits only for
@@ -189,22 +186,6 @@ async function researchOneWithScrapedData(
     runPiResearch(modelId),
     firstConfirmedWindow(probes),
   ]);
-
-  // Merge scraped data (authoritative)
-  const scrapedPrices = scraped.prices.get(modelId);
-  if (scrapedPrices && scrapedPrices.length > 0) {
-    result.prices = scrapedPrices;
-  }
-
-  const caps = scraped.capabilities.get(modelId);
-  if (caps !== undefined) {
-    // Docs are authoritative for both supportsImage and reasoning.
-    // If docs say reasoning=false, that overrides pi research (which
-    // may incorrectly flag non-reasoning models). Models not found
-    // on the docs page fall back to pi research results.
-    result.supportsImage = caps.supportsImage;
-    result.reasoning = caps.reasoning;
-  }
 
   const smokeTestUrl = chatCompletionsUrlForWindow(
     `http://127.0.0.1:${config.server.port}/v1`,
@@ -260,9 +241,13 @@ async function researchOneWithScrapedData(
     }
   }
 
-  await upsertModelMeta(modelId, result);
+  const docs = {
+    ...scraped.capabilities.get(modelId),
+    prices: scraped.prices.get(modelId),
+  };
+  await upsertModelMeta(modelId, result, docs);
   log.info(
-    `[research-runner] upserted ${modelId} contextSize=${result.contextSize} presets=${result.samplingPresets.length} supportsImage=${result.supportsImage} reasoning=${result.reasoning}`,
+    `[research-runner] upserted ${modelId} contextSize=${result.contextSize} presets=${result.samplingPresets.length} supportsImage=${docs.supportsImage ?? "unknown"} reasoning=${docs.reasoning ?? "unknown"} prices=${docs.prices?.length ?? "unknown"}`,
   );
 
   void compat
@@ -273,6 +258,22 @@ async function researchOneWithScrapedData(
         `[research-runner] could not save supported windows for ${modelId}: ${msg}`,
       );
     });
+
+  // The rest of the research is saved by now. Report the page that could not
+  // be read, so a format change shows on the first refetch.
+  if (scraped.errors.length > 0) {
+    throw new Error(
+      `research was saved, but the Sail docs could not be read, so their stored values were kept: ${scraped.errors.join("; ")}`,
+    );
+  }
+  // No price or capability row for this model is normal for one Sail has not
+  // documented yet, so it is only logged. The scraper has already logged any
+  // row it had to skip.
+  if (!docs.prices || docs.supportsImage === undefined) {
+    log.warn(
+      `[research-runner] ${modelId} could not be read from the Sail docs (prices: ${docs.prices ? "found" : "not found"}, capabilities: ${docs.supportsImage === undefined ? "not found" : "found"}); kept the stored values`,
+    );
+  }
 }
 
 /**

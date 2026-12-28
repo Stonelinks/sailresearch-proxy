@@ -18,6 +18,7 @@ import {
   type SamplingPresetInput,
 } from "./types.ts";
 import type { CompletionWindow } from "./types.ts";
+import type { PrismaClient } from "./generated/prisma/client.ts";
 import { runPiPrompt } from "./pi-session.ts";
 import { extractJson } from "../shared/extract-json.ts";
 import { log } from "../shared/logger.ts";
@@ -689,11 +690,27 @@ export async function firstConfirmedWindow(
 
 // ─── Upsert model metadata ─────────────────────────────────────────────────
 
+/** What the Sail docs say about one model. Undefined means unknown. */
+export interface DocsFacts {
+  prices?: ModelPriceInput[];
+  supportsImage?: boolean;
+  reasoning?: boolean;
+}
+
+/**
+ * Write one model's research. Prices and image support come only from `docs`,
+ * which also overrides the researched `reasoning`. A field the docs leave
+ * unknown keeps its stored value; on a new row, prices stay empty,
+ * supportsImage takes the column default and reasoning takes the researched
+ * value.
+ */
 export async function upsertModelMeta(
   modelId: string,
   result: ModelResearchResult,
+  docs: DocsFacts,
+  db?: PrismaClient,
 ): Promise<void> {
-  const { prisma } = await import("./db.ts");
+  const prisma = db ?? (await import("./db.ts")).prisma;
   await prisma.$transaction(async (tx) => {
     // Upsert ModelMeta
     const meta = await tx.modelMeta.upsert({
@@ -702,8 +719,8 @@ export async function upsertModelMeta(
         contextSize: result.contextSize,
         description: result.description,
         source: result.source,
-        supportsImage: result.supportsImage,
-        reasoning: result.reasoning,
+        supportsImage: docs.supportsImage,
+        reasoning: docs.reasoning,
         thinkingLevelMap: result.thinkingLevelMap
           ? JSON.stringify(result.thinkingLevelMap)
           : null,
@@ -714,8 +731,8 @@ export async function upsertModelMeta(
         contextSize: result.contextSize,
         description: result.description,
         source: result.source,
-        supportsImage: result.supportsImage,
-        reasoning: result.reasoning,
+        supportsImage: docs.supportsImage,
+        reasoning: docs.reasoning ?? result.reasoning,
         thinkingLevelMap: result.thinkingLevelMap
           ? JSON.stringify(result.thinkingLevelMap)
           : null,
@@ -736,10 +753,11 @@ export async function upsertModelMeta(
       });
     }
 
-    // Delete old prices and re-create
+    // Delete old prices and re-create, unless the docs gave none
+    if (!docs.prices) return;
     await tx.modelPrice.deleteMany({ where: { modelMetaId: meta.id } });
 
-    for (const price of result.prices) {
+    for (const price of docs.prices) {
       await tx.modelPrice.create({
         data: {
           modelMetaId: meta.id,

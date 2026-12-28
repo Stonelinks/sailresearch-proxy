@@ -105,4 +105,36 @@ describe("researchAndUpsertOne", () => {
     await Bun.sleep(10);
     expect(save).toHaveBeenCalledWith("m-ok", new Set(["asap", "flex"]));
   });
+
+  test("saves the research, then reports 'failed' when a docs page could not be read", async () => {
+    const upsert = spyOn(researchModels, "upsertModelMeta").mockResolvedValue();
+    spies.push(
+      upsert,
+      spyOn(researchModels, "saveSupportedWindows").mockResolvedValue(),
+      spyOn(docsScraper, "scrapePricing").mockRejectedValue(
+        new Error("No prices found"),
+      ),
+      spyOn(docsScraper, "scrapeModelCapabilities").mockResolvedValue(
+        new Map([["m-docs", { supportsImage: true, reasoning: true }]]),
+      ),
+      spyOn(researchModels, "probeWindows").mockReturnValue({
+        asap: Promise.resolve(ok),
+        balanced: Promise.resolve(ok),
+        flex: Promise.resolve(ok),
+      }),
+      spyOn(researchModels, "runPiResearch").mockResolvedValue({
+        ...piResult,
+      }),
+    );
+
+    await expect(researchAndUpsertOne("m-docs")).rejects.toThrow(
+      "research was saved, but the Sail docs could not be read, so their stored values were kept: No prices found",
+    );
+    expect(upsert.mock.calls[0]![2]).toEqual({
+      supportsImage: true,
+      reasoning: true,
+      prices: undefined,
+    });
+    expect(await statusesWithin(10)).toEqual(["started", "failed"]);
+  });
 });

@@ -4,8 +4,6 @@
  *   - Raw JSON objects
  *   - Markdown-fenced JSON (```json ... ```)
  *   - Text before JSON on the same line or preceding lines
- *
- * Shared by research-models.ts and docs-scraper.ts.
  */
 export function extractJson(raw: string): string | null {
   // Try markdown code fences first

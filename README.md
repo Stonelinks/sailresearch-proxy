@@ -141,7 +141,7 @@ Everything else — `system`, `tools`, `thinking`, `stream`, `stream_options`, `
 
 The research pipeline populates the SQLite DB behind `/v1/models` enrichment and `generate-models-json`:
 
-- `src/docs-scraper.ts` — deterministic scrapers for `docs.sailresearch.com/models.md` (capabilities) and `/pricing.md` (per-window pricing)
+- `src/docs-scraper.ts` — deterministic scrapers for the HTML tables on `docs.sailresearch.com/models` (capabilities) and `/pricing` (per-window pricing). A model they cannot read keeps its stored values; if a whole page cannot be read, the rest of the research is still saved and the run reports a failure naming the page
 - `src/research-models.ts` + `src/graphql/research-models-runner.ts` — pi-driven research (context size, sampling presets, thinking levels), preset smoke tests, and window-compatibility smoke tests (now exercising Sail's native windows through the injector). The research model's only tool is `web_fetch` (`src/web-fetch-tool.ts`), a read-only fetch limited to text files on huggingface.co.
 - `bin/research-models` — CLI (requires the proxy running); also available from the dashboard via **Refetch** / **Research All**
 

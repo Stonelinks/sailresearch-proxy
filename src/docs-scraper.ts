@@ -1,80 +1,26 @@
 /**
- * Scrape Sail Research documentation pages and extract structured model
- * metadata using deterministic JSX parsing — no LLM calls required.
+ * Read model capabilities and prices from the tables on Sail's docs site, with
+ * no LLM calls.
  *
- * The capabilities scraper parses `/models.md` for `supportsImage` and
- * `reasoning` booleans from the `is-true`/`is-false` CSS classes and
- * `data-cap` attributes.
+ * Both scrapers read the HTML pages. The `.md` exports of the same pages leave
+ * the capability cells empty, and neither Sail's OpenAPI spec nor its
+ * `/v1/models` response carries capabilities or prices.
  *
- * The pricing scraper parses `/pricing.md` for per-window token costs
- * from each pricing row's `aria-label` summary string.
+ * A model whose rows cannot be read in full is left out of the result, and a
+ * page that yields no models throws. Callers keep the stored values in both
+ * cases, so a changed page format never erases good data.
  */
 import { log } from "../shared/logger.ts";
 import { type ModelPriceInput, type CompletionWindow } from "./types.ts";
 import { config } from "./config.ts";
 import { isValidCompletionWindow } from "./completion-window.ts";
 
-// ─── Deterministic capabilities parser ──────────────────────────────────────
-
-/**
- * Deterministically parse the capabilities table from the Sail docs
- * `/models.md` page. The page contains JSX-rendered HTML with rows like:
- *
- *   <tr className="cap-row">
- *     …
- *     <td className="cap-cell cap-cell-bool is-true" data-cap="Image">…</td>
- *     <td className="cap-cell cap-cell-bool is-false" data-cap="Reasoning" />
- *     …
- *     <a className="cap-slug-link" … title="org/model-id" …>
- *   </tr>
- *
- * We extract the slug from `title="…"` and boolean values from
- * `is-true`/`is-false` class + `data-cap="…"` attribute pairs.
- */
-export function parseCapabilitiesFromJsx(
-  markdown: string,
-): Map<string, { supportsImage: boolean; reasoning: boolean }> {
-  const map = new Map<string, { supportsImage: boolean; reasoning: boolean }>();
-
-  // Split on each table row. Handles both "cap-row" and "cap-row cap-row-last".
-  const rows = markdown.split(/<tr className="cap-row[^"]*">/);
-
-  for (const row of rows.slice(1)) {
-    // Extract slug from title="org/model-id"
-    const slugMatch = row.match(/title="([^"]+)"/);
-    if (!slugMatch) continue;
-    const modelId = slugMatch[1]!;
-    if (modelId.trim() === "") continue;
-
-    // Extract all capability cells: is-true/is-false + data-cap="…"
-    const capCells = row.matchAll(/is-(true|false).*?data-cap="([^"]+)"/g);
-
-    let supportsImage = false;
-    let reasoning = false;
-
-    for (const match of capCells) {
-      const value = match[1] === "true";
-      const cap = match[2]!;
-      if (cap === "Image") supportsImage = value;
-      else if (cap === "Reasoning") reasoning = value;
-    }
-
-    map.set(modelId, { supportsImage, reasoning });
-  }
-
-  return map;
+export interface ModelCapabilities {
+  supportsImage: boolean;
+  reasoning: boolean;
 }
 
-/**
- * Scrape the Sail docs Models page and return a map of modelId →
- * capabilities (supportsImage, reasoning). Both fields come from the
- * capabilities table on the /models page, parsed deterministically
- * from the JSX markup — no LLM required.
- */
-export async function scrapeModelCapabilities(): Promise<
-  Map<string, { supportsImage: boolean; reasoning: boolean }>
-> {
-  const url = "https://docs.sailresearch.com/models.md";
+async function fetchDocs(url: string): Promise<string> {
   log.info(`[docs-scraper] fetching ${url}`);
   const res = await fetch(url, {
     signal: AbortSignal.timeout(config.research.scrapeTimeoutMs),
@@ -82,119 +28,137 @@ export async function scrapeModelCapabilities(): Promise<
   if (!res.ok) {
     throw new Error(`Failed to fetch ${url}: ${res.status} ${res.statusText}`);
   }
-  const markdown = await res.text();
-  log.info(`[docs-scraper] fetched ${url} (${markdown.length} chars)`);
-
-  const map = parseCapabilitiesFromJsx(markdown);
-
-  log.info(
-    `[docs-scraper] capabilities: ${map.size} models extracted from models page`,
-  );
-  return map;
+  return res.text();
 }
 
-// ─── Deterministic pricing parser ───────────────────────────────────────────
+/** The one model id in a table row or group, or undefined if there is not exactly one. */
+function modelIdIn(html: string): string | undefined {
+  const ids = [...html.matchAll(/<code>([^<]+)<\/code>/g)];
+  return ids.length === 1 ? ids[0]![1]!.trim() : undefined;
+}
 
 /**
- * Deterministically parse the pricing table from the Sail docs
- * `/pricing.md` page. Each (model, window) pair is one table row whose
- * `aria-label` carries the full price summary; the model cell spans its
- * window rows via `rowSpan`:
+ * Parse the tables on the Models page. Each model is one row:
  *
- *   <tr className="pricing-row pricing-row-window pricing-row-model-first"
- *       aria-label="Kimi-K2.6 Default (ASAP) pricing: input $1.00, cached $0.20,
- *                   output $4.00 per 1M tokens.">
- *     <td className="pricing-cell pricing-cell-model" rowSpan={3} …>
- *       … <code>moonshotai/Kimi-K2.6</code> …
- *     </td>
- *     …
+ *   <tr class="cap-row">
+ *     ... <code>org/model-id</code> ...
+ *     <td class="cap-cell cap-cell-bool is-true" data-cap="Image">...</td>
+ *     <td class="cap-cell cap-cell-bool is-false" data-cap="Reasoning"></td>
  *   </tr>
- *   <tr className="pricing-row pricing-row-window"
- *       aria-label="Kimi-K2.6 Balanced pricing: …">…</tr>
- *   <tr className="pricing-row pricing-row-window"
- *       aria-label="Kimi-K2.6 Flex pricing: …">…</tr>
  *
- * We track the current model from the `<code>slug</code>` in model cells
- * and read window + prices from each row's aria-label. The default window
- * is labelled "Default (ASAP)" (shape as of 2026-09); a bare "ASAP" label
- * is still accepted.
+ * Only an explicit is-true or is-false counts; a row missing either is skipped.
  */
-const PRICE_LABEL_RE =
-  /aria-label="[^"]*?\b(Default \(ASAP\)|ASAP|Balanced|Flex) pricing: input \$([0-9.]+), (?:cached \$([0-9.]+), )?output \$([0-9.]+)/;
+export function parseCapabilities(
+  html: string,
+): Map<string, ModelCapabilities> {
+  const map = new Map<string, ModelCapabilities>();
 
-/** Map a pricing-row label token to a completion window name. */
-function windowFromPriceLabel(label: string): CompletionWindow | null {
-  const name = label === "Default (ASAP)" ? "asap" : label.toLowerCase();
-  return isValidCompletionWindow(name) ? name : null;
-}
-
-export function parsePricingFromJsx(
-  markdown: string,
-): Map<string, ModelPriceInput[]> {
-  const map = new Map<string, ModelPriceInput[]>();
-
-  const rows = markdown.split(/<tr className="pricing-row[\s"]/);
-  let currentModel: string | null = null;
-
-  for (const row of rows.slice(1)) {
-    // A model cell (rowSpan over its window rows) starts a new model group.
-    if (row.includes("pricing-cell-model")) {
-      const codeMatch = row.match(/<code>([^<]+)<\/code>/);
-      currentModel = codeMatch?.[1]?.trim() || null;
-    }
-    if (!currentModel) continue;
-
-    const label = row.match(PRICE_LABEL_RE);
-    if (!label) continue;
-
-    const window = windowFromPriceLabel(label[1]!);
-    if (!window) {
+  for (const [row] of html.matchAll(/<tr class="cap-row[\s"][\s\S]*?<\/tr>/g)) {
+    const modelId = modelIdIn(row);
+    const image = row.match(/\bis-(true|false)\b[^>]*data-cap="Image"/)?.[1];
+    const reasoning = row.match(
+      /\bis-(true|false)\b[^>]*data-cap="Reasoning"/,
+    )?.[1];
+    if (!modelId || !image || !reasoning) {
       log.warn(
-        `[docs-scraper] skipping price with invalid completionWindow "${label[1]}" for ${currentModel}`,
+        `[docs-scraper] skipping unreadable capability row for ${modelId ?? "unknown model"}`,
       );
       continue;
     }
-
-    const input = parseFloat(label[2]!);
-    const cached = label[3] !== undefined ? parseFloat(label[3]!) : null;
-    const output = parseFloat(label[4]!);
-    if (Number.isNaN(input) || Number.isNaN(output)) continue;
-
-    const prices = map.get(currentModel) ?? [];
-    prices.push({
-      completionWindow: window,
-      inputPerMTok: input,
-      cachedInputPerMTok:
-        cached !== null && Number.isNaN(cached) ? null : cached,
-      outputPerMTok: output,
+    map.set(modelId, {
+      supportsImage: image === "true",
+      reasoning: reasoning === "true",
     });
-    map.set(currentModel, prices);
   }
 
   return map;
 }
 
-/**
- * Scrape the Sail docs Pricing page and return a map of modelId →
- * validated price entries. Parsed deterministically from the JSX
- * markup — no LLM required.
- */
-export async function scrapePricing(): Promise<Map<string, ModelPriceInput[]>> {
-  const url = "https://docs.sailresearch.com/pricing.md";
-  log.info(`[docs-scraper] fetching ${url}`);
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(config.research.scrapeTimeoutMs),
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch ${url}: ${res.status} ${res.statusText}`);
+/** Fetch the Models page and return modelId → capabilities. */
+export async function scrapeModelCapabilities(): Promise<
+  Map<string, ModelCapabilities>
+> {
+  const url = "https://docs.sailresearch.com/models";
+  const map = parseCapabilities(await fetchDocs(url));
+  if (map.size === 0) {
+    throw new Error(
+      `No capabilities found on ${url}; its format may have changed`,
+    );
   }
-  const markdown = await res.text();
-  log.info(`[docs-scraper] fetched ${url} (${markdown.length} chars)`);
+  log.info(`[docs-scraper] capabilities: ${map.size} models`);
+  return map;
+}
 
-  const map = parsePricingFromJsx(markdown);
+/**
+ * Parse the inference tables on the Pricing page. Each model is one <tbody>
+ * with a row per completion window, and each row's aria-label holds its prices:
+ *
+ *   <tbody class="pricing-model-group">
+ *     <tr class="pricing-row ..." aria-label="GLM-5.3 Default (ASAP) pricing:
+ *         input $0.98, cached $0.18, output $3.08 per 1M tokens.">
+ *       ... <code>zai-org/GLM-5.3</code> ...
+ *     </tr>
+ *     <tr class="pricing-row ..." aria-label="GLM-5.3 Flex pricing: ...">
+ *   </tbody>
+ *
+ * Every row must give a price for a distinct known window, or the whole model
+ * is skipped: storing the rows that did parse would delete the other windows'
+ * prices. A model with more than one <tbody> is skipped for the same reason.
+ */
+const PRICE_LABEL_RE =
+  /aria-label="[^"]*?\b(Default \(ASAP\)|ASAP|Balanced|Flex) pricing: input \$([\d.]+), (?:cached \$([\d.]+), )?output \$([\d.]+) per 1M tokens/g;
 
-  log.info(
-    `[docs-scraper] pricing: ${map.size} models with pricing data extracted`,
-  );
+export function parsePricing(html: string): Map<string, ModelPriceInput[]> {
+  const map = new Map<string, ModelPriceInput[]>();
+  const seen = new Set<string>();
+
+  for (const [group] of html.matchAll(/<tbody[\s\S]*?<\/tbody>/g)) {
+    if (!group.includes("pricing-row")) continue; // the Sailbox price table
+
+    const modelId = modelIdIn(group);
+    const byWindow = new Map<CompletionWindow, ModelPriceInput>();
+    for (const [, label, input, cached, output] of group.matchAll(
+      PRICE_LABEL_RE,
+    )) {
+      const window = label === "Default (ASAP)" ? "asap" : label!.toLowerCase();
+      const price = {
+        inputPerMTok: Number(input),
+        cachedInputPerMTok: cached === undefined ? null : Number(cached),
+        outputPerMTok: Number(output),
+      };
+      if (
+        isValidCompletionWindow(window) &&
+        price.inputPerMTok > 0 &&
+        price.outputPerMTok > 0 &&
+        !Number.isNaN(price.cachedInputPerMTok)
+      ) {
+        byWindow.set(window, { completionWindow: window, ...price });
+      }
+    }
+
+    const rowCount = group.split("<tr").length - 1;
+    const repeated = modelId !== undefined && seen.has(modelId);
+    if (modelId) seen.add(modelId);
+    if (!modelId || repeated || rowCount === 0 || byWindow.size !== rowCount) {
+      log.warn(
+        `[docs-scraper] skipping prices for ${modelId ?? "unknown model"}: ${repeated ? "listed more than once" : `read ${byWindow.size} of ${rowCount} rows`}`,
+      );
+      if (modelId) map.delete(modelId);
+      continue;
+    }
+    map.set(modelId, [...byWindow.values()]);
+  }
+
+  return map;
+}
+
+/** Fetch the Pricing page and return modelId → price per completion window. */
+export async function scrapePricing(): Promise<Map<string, ModelPriceInput[]>> {
+  const url = "https://docs.sailresearch.com/pricing";
+  const map = parsePricing(await fetchDocs(url));
+  if (map.size === 0) {
+    throw new Error(`No prices found on ${url}; its format may have changed`);
+  }
+  log.info(`[docs-scraper] pricing: ${map.size} models`);
   return map;
 }
