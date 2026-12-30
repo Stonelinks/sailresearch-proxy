@@ -27,8 +27,9 @@
   },
   "overrides": {
     "effect": "3.22.5",
-    "minimatch": "11.0.10",
+    "minimatch": "^11.0.25",
     "mysql2": "^3.25.0",
-    "semver": "^7.8.6"
+    "semver": "^7.8.6",
+    "ws": "^8.23.2"
   }
 }
