@@ -137,6 +137,14 @@ Everything else — `system`, `tools`, `thinking`, `stream`, `stream_options`, `
 
 **Timeouts:** the proxy applies no timeout of its own to forwarded requests; the client's disconnect aborts the upstream call. Bun's 255 s idle cap is disabled per request on the inference routes, so a non-streaming request can wait as long as its job takes (a flex job is bounded by `TIMEOUT_FLEX_MS`, default 2 h); any reverse proxy in front needs a matching read timeout.
 
+## Sharing one deployment
+
+Set `TRUST_TAILSCALE_HEADERS=1` when the proxy is reachable only through Tailscale Serve, which replaces any identity headers a client sends. Do not set it on a port people can reach directly, since they could then claim to be anyone.
+
+The dashboard's Usage page groups requests by caller (Tailscale login, or address for tagged machines) and model over the last 7 or 30 days. Each row in the log holds the caller, route, model, window, status, duration and token counts. The proxy never stores prompts or replies, but Sail stores every request. With the setting off, usage is still recorded but callers are unidentified.
+
+Requests from other websites to the inference routes and GraphQL are refused with a 403, so a page open in someone's browser cannot spend the deployment's key. Clients that are not browsers are unaffected.
+
 ## Model Research
 
 The research pipeline populates the SQLite DB behind `/v1/models` enrichment and `generate-models-json`:
@@ -228,6 +236,7 @@ Optional: set `PROXY_API_KEY` to require client auth. A `docker-compose.yaml` is
 |----------|---------|-------------|
 | `SAIL_BASE_URL` | `https://api.sailresearch.com/v1` | Sail API base URL |
 | `PORT` / `HOST` | `4000` / `0.0.0.0` | Listen address |
+| `TRUST_TAILSCALE_HEADERS` | off | `1` or `true`: identify callers from Tailscale Serve headers (see [Sharing one deployment](#sharing-one-deployment)) |
 | `DEFAULT_COMPLETION_WINDOW` | `balanced` | Window when the client specifies none (`asap`, `balanced`, or `flex`) |
 | `TIMEOUT_BALANCED_MS` / `TIMEOUT_FLEX_MS` | 30 min / 2 h | `TIMEOUT_BALANCED_MS`: client-side cap for balanced research smoke tests. `TIMEOUT_FLEX_MS`: bounds flex polling in the proxy and caps flex smoke tests |
 | `RESEARCH_WINDOW` | `asap` | Window used for research LLM calls |

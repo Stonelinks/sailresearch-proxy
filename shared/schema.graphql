@@ -55,6 +55,7 @@ type Query {
   activeResearch: ActiveResearch!
   model(id: ID!): Model
   models: [Model!]!
+  usage(days: Int!): [Usage!]!
 }
 
 enum ResearchUpdateStatus {
@@ -71,4 +72,15 @@ type SamplingPreset {
 
 type Subscription {
   modelResearchUpdated: ModelResearchUpdate!
+}
+
+type Usage {
+  cached: Float!
+  caller: String
+  failed: Int!
+  input: Float!
+  model: String!
+  output: Float!
+  requests: Int!
+  unmetered: Int!
 }

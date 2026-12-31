@@ -41,6 +41,22 @@ model ModelPrice {
   @@index([modelMetaId])
 }
 
+model UsageEvent {
+  id                String   @id @default(cuid())
+  createdAt         DateTime @default(now())
+  caller            String?
+  route             String
+  model             String?
+  window            String
+  status            Int
+  durationMs        Int
+  inputTokens       Int?
+  cachedInputTokens Int?
+  outputTokens      Int?
+
+  @@index([createdAt])
+}
+
 model SamplingPreset {
   id          String    @id @default(cuid())
   modelMetaId String

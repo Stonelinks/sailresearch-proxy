@@ -90,6 +90,9 @@ export const config = {
     dir: env("LOG_DIR", "data/logs"),
   },
   proxyApiKey: env("PROXY_API_KEY", ""),
+  trustTailscaleHeaders: ["1", "true"].includes(
+    env("TRUST_TAILSCALE_HEADERS", "").toLowerCase(),
+  ),
 };
 
 /**

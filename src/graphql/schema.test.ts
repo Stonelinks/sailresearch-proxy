@@ -52,8 +52,11 @@ const mockPrisma = {
 const { schema } = await import("./schema.ts");
 const { pubsub } = await import("./pubsub.ts");
 const { researchTracker } = await import("./research-tracker.ts");
+const { createApp } = await import("../app.ts");
+const { config } = await import("../config.ts");
+const { log } = await import("../../shared/logger.ts");
 
-const ctx = { prisma: mockPrisma, pubsub };
+const ctx = { prisma: mockPrisma, pubsub, caller: null };
 
 async function run(query: string, variableValues?: Record<string, unknown>) {
   return execute({
@@ -341,5 +344,67 @@ describe("Mutation.researchAllModels", () => {
     expect(res.errors).toBeDefined();
     expect(res.errors?.[0]?.message).toMatch(/Sail upstream returned 500/);
     expect(mockResearchAndUpsertMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("the running app", () => {
+  const app = createApp(mockPrisma, 0);
+  const host = `127.0.0.1:${app.server.port}`;
+  const trusted = config.trustTailscaleHeaders;
+  afterAll(() => {
+    app.server.stop(true);
+    config.trustTailscaleHeaders = trusted;
+  });
+
+  test("refuses a cross-site inference request", async () => {
+    const res = await fetch(`http://${host}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "sec-fetch-site": "cross-site" },
+      body: "{not-json",
+    });
+    expect(res.status).toBe(403);
+  });
+
+  test("a WebSocket mutation knows who opened the socket", async () => {
+    config.trustTailscaleHeaders = true;
+    mockListModels.mockResolvedValue({
+      status: 200,
+      data: { data: [{ id: "m1", object: "model" }] },
+    });
+    mockModelMetaFindUnique.mockResolvedValue(null);
+    mockModelMetaFindMany.mockResolvedValue([]);
+    mockResearchAndUpsertOne.mockResolvedValue(undefined as any);
+    const info = spyOn(log, "info");
+    const socket = new WebSocket(`ws://${host}/graphql`, {
+      protocols: "graphql-transport-ws",
+      headers: { "Tailscale-User-Login": "Person@Example.com" },
+    } as any);
+    try {
+      const reply = await new Promise<any>((resolve, reject) => {
+        socket.onerror = () => reject(new Error("socket failed"));
+        socket.onopen = () =>
+          socket.send(JSON.stringify({ type: "connection_init" }));
+        socket.onmessage = (event) => {
+          const message = JSON.parse(String(event.data));
+          if (message.type !== "connection_ack") return resolve(message);
+          socket.send(
+            JSON.stringify({
+              id: "1",
+              type: "subscribe",
+              payload: {
+                query: 'mutation { refetchModel(modelId: "m1") { id } }',
+              },
+            }),
+          );
+        };
+      });
+      expect(reply.payload.errors).toBeUndefined();
+      expect(info).toHaveBeenCalledWith(
+        "[refetchModel] caller=person@example.com",
+      );
+    } finally {
+      info.mockRestore();
+      socket.close();
+    }
   });
 });

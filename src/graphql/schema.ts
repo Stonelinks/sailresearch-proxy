@@ -11,6 +11,20 @@ import {
   type ModelResearchUpdatePayload,
   type BatchProgressWire,
 } from "./research-tracker.ts";
+import { usageTotals } from "../services/usage-query.ts";
+
+builder.objectType("Usage", {
+  fields: (t) => ({
+    caller: t.exposeString("caller", { nullable: true }),
+    model: t.exposeString("model"),
+    requests: t.exposeInt("requests"),
+    failed: t.exposeInt("failed"),
+    unmetered: t.exposeInt("unmetered"),
+    input: t.exposeFloat("input"),
+    cached: t.exposeFloat("cached"),
+    output: t.exposeFloat("output"),
+  }),
+});
 
 const ResearchUpdateStatusEnum = builder.enumType("ResearchUpdateStatus", {
   values: ["started", "completed", "failed"] as const,
@@ -133,6 +147,11 @@ async function loadModelWire(modelId: string, ctx: { prisma: any }) {
 
 builder.queryType({
   fields: (t) => ({
+    usage: t.field({
+      type: ["Usage"],
+      args: { days: t.arg.int({ required: true }) },
+      resolve: async (_root, { days }, ctx) => usageTotals(ctx.prisma, days),
+    }),
     model: t.field({
       type: "Model",
       nullable: true,
@@ -187,6 +206,7 @@ builder.mutationType({
         if (!wire) {
           throw new Error(`Model ${id} not found in Sail upstream`);
         }
+        if (ctx.caller) log.info(`[refetchModel] caller=${ctx.caller}`);
         if (!researchTracker.isResearching(id)) {
           // researchAndUpsertOne publishes the failed event itself.
           researchAndUpsertOne(id).catch((err) => {
@@ -201,6 +221,7 @@ builder.mutationType({
     researchAllModels: t.field({
       type: ["Model"],
       resolve: async (_root, _args, ctx) => {
+        if (ctx.caller) log.info(`[researchAllModels] caller=${ctx.caller}`);
         // Fetch model list from Sail upstream
         const sailRes = await sail.listModels();
         if (sailRes.status !== 200) {

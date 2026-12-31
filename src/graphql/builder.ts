@@ -15,6 +15,7 @@ type ActiveResearchWire = {
 export interface Context {
   prisma: PrismaClient;
   pubsub: typeof pubsub;
+  caller: string | null;
 }
 
 export const builder = new SchemaBuilder<{
@@ -27,6 +28,7 @@ export const builder = new SchemaBuilder<{
     BatchProgress: BatchProgressWire;
     ModelResearchUpdate: ModelResearchUpdatePayload;
     ActiveResearch: ActiveResearchWire;
+    Usage: import("../services/usage-query.ts").UsageRow;
   };
   Scalars: {
     /** ISO 8601 date string. */

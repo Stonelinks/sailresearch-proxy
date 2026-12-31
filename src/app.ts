@@ -1,9 +1,9 @@
 import { config } from "./config.ts";
 import { log } from "../shared/logger.ts";
 import {
-  handleChatCompletions,
-  handleMessages,
-  handleResponses,
+  makeChatCompletionsHandler,
+  makeMessagesHandler,
+  makeResponsesHandler,
 } from "./routes/api-forward.ts";
 import { handleModels } from "./routes/models.ts";
 import { handleVersion } from "./routes/version.ts";
@@ -17,6 +17,8 @@ import { handleProtocols, makeHandler } from "graphql-ws/use/bun";
 import path from "node:path";
 import fs from "node:fs";
 import type { PrismaClient } from "./generated/prisma/client.ts";
+import { callerFor } from "./identity.ts";
+import { crossSiteBlocked } from "./cross-site.ts";
 import type { Context } from "./graphql/builder.ts";
 
 const SPA_DIR = path.resolve(import.meta.dir, "../frontend/dist");
@@ -78,20 +80,29 @@ export interface AppServer {
 }
 
 export function createApp(prisma: PrismaClient, port?: number): AppServer {
+  const handlers = {
+    chat: makeChatCompletionsHandler(prisma),
+    messages: makeMessagesHandler(prisma),
+    responses: makeResponsesHandler(prisma),
+  };
+  type IdentitySocket = { caller: string | null };
   const yoga = createGraphQLYoga(prisma);
   const wsHandler = makeHandler({
     schema: gqlSchema,
-    context: () => ({ prisma, pubsub }) satisfies Context,
+    context: (ctx) =>
+      ({
+        prisma,
+        pubsub,
+        caller:
+          (ctx.extra.socket.data as IdentitySocket | undefined)?.caller ?? null,
+      }) satisfies Context,
   });
 
   // Pre-build per-route logging wrappers once; allocating new wrappers per
   // request would defeat the point of the wrapper closure.
-  const chatRoute = wrapRouteLogging(
-    "/v1/chat/completions",
-    handleChatCompletions,
-  );
-  const messagesRoute = wrapRouteLogging("/v1/messages", handleMessages);
-  const responsesRoute = wrapRouteLogging("/v1/responses", handleResponses);
+  const chatRoute = wrapRouteLogging("/v1/chat/completions", handlers.chat);
+  const messagesRoute = wrapRouteLogging("/v1/messages", handlers.messages);
+  const responsesRoute = wrapRouteLogging("/v1/responses", handlers.responses);
 
   function dispatch(
     req: Request,
@@ -108,7 +119,7 @@ export function createApp(prisma: PrismaClient, port?: number): AppServer {
     return openAIError(404, "Not found", "invalid_request_error");
   }
 
-  const server = Bun.serve({
+  const server = Bun.serve<IdentitySocket>({
     port: port ?? config.server.port,
     hostname: config.server.host,
     // Bun's max idle timeout is 255 seconds. Inference POSTs opt out of it
@@ -120,6 +131,10 @@ export function createApp(prisma: PrismaClient, port?: number): AppServer {
     websocket: wsHandler,
 
     fetch(req, server) {
+      if (crossSiteBlocked(req)) {
+        return new Response("Forbidden", { status: 403 });
+      }
+
       const url = new URL(req.url);
       const pathname = url.pathname;
 
@@ -133,7 +148,7 @@ export function createApp(prisma: PrismaClient, port?: number): AppServer {
           ) {
             return new Response("Bad Request", { status: 400 });
           }
-          if (!server.upgrade(req)) {
+          if (!server.upgrade(req, { data: { caller: callerFor(req) } })) {
             return new Response("Upgrade Failed", { status: 500 });
           }
           return undefined as unknown as Response; // upgrade succeeded

@@ -54,6 +54,7 @@ export interface FlexOpts {
   delayMs?: (pollCount: number) => number;
   /** Test seam: replaces the flex window timeout. */
   timeoutMs?: number;
+  onResult?: (result: FlexResult) => void;
 }
 
 /**
@@ -209,6 +210,7 @@ function heartbeatSSE(
   result: Promise<FlexResult>,
   render: (data: any) => string[],
   abort: AbortController,
+  onResult?: (result: FlexResult) => void,
 ): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -224,6 +226,7 @@ function heartbeatSSE(
       timer = setInterval(() => send(": heartbeat\n\n"), HEARTBEAT_MS);
       const r = await result;
       clearInterval(timer);
+      onResult?.(r);
       if (r.ok) {
         for (const event of render(r.data)) send(event);
       } else if (r.type !== "client_closed") {
@@ -260,6 +263,7 @@ export async function chatCompletionViaFlex(
 
   if (body.stream !== true) {
     const r = await waitForJob(submitted.job, opts);
+    opts.onResult?.(r);
     return r.ok
       ? Response.json(responsesToChatCompletion(r.data))
       : errorResponse(r);
@@ -279,6 +283,7 @@ export async function chatCompletionViaFlex(
       "data: [DONE]\n\n",
     ],
     abort,
+    opts.onResult,
   );
   return new Response(stream, { headers: SSE_HEADERS });
 }
@@ -306,6 +311,7 @@ export async function responseViaFlex(
 
   if (stream !== true) {
     const r = await waitForJob(submitted.job, opts);
+    opts.onResult?.(r);
     return r.ok ? Response.json(r.data) : errorResponse(r);
   }
 

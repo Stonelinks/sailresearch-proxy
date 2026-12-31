@@ -5,6 +5,19 @@ import { COMPLETION_WINDOWS } from "../completion-window.ts";
 const windows = [...COMPLETION_WINDOWS];
 
 describe("rewriteForWindowPrefix", () => {
+  test("preserves identity headers while adding the window", () => {
+    const req = new Request("http://localhost/flex/v1/chat/completions", {
+      method: "POST",
+      headers: { "Tailscale-User-Login": "person@example.com" },
+      body: "{}",
+    });
+    const result = rewriteForWindowPrefix(req);
+    expect(result!.req.headers.get("tailscale-user-login")).toBe(
+      "person@example.com",
+    );
+    expect(result!.req.headers.get("x-completion-window")).toBe("flex");
+  });
+
   test("returns null for non-prefixed /v1/ paths", () => {
     const req = new Request("http://localhost/v1/chat/completions", {
       method: "POST",
@@ -44,6 +57,7 @@ describe("rewriteForWindowPrefix", () => {
       expect(result).not.toBeNull();
       expect(result!.prefix).toBe(window);
       expect(result!.pathname).toBe("/v1/chat/completions");
+      expect(result!.req.headers.get("x-completion-window")).toBe(window);
       expect(result!.req.headers.get("x-completion-window")).toBe(window);
     },
   );

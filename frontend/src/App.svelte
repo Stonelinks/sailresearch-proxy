@@ -4,11 +4,13 @@
   import ModelDetailPage from "./pages/ModelDetailPage.svelte";
   import Footer from "./components/Footer.svelte";
   import ThemeToggle from "./components/ThemeToggle.svelte";
+  import UsagePage from "./pages/UsagePage.svelte";
 
   const routes = {
     "/": ModelsPage,
     "/models": ModelsPage,
     "/models/:id": ModelDetailPage,
+    "/usage": UsagePage,
   };
 </script>
 
@@ -24,6 +26,7 @@
       <div class="flex items-center gap-3">
         <nav class="flex items-center gap-4 text-sm">
           <a href="#/models" class="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 no-underline transition-colors">Models</a>
+          <a href="#/usage" class="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 no-underline transition-colors">Usage</a>
         </nav>
         <div class="border-l border-slate-200 dark:border-slate-700 pl-3">
           <ThemeToggle />
