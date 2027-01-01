@@ -629,7 +629,7 @@ async function smokeTestOneModel(
  * (`config.research.maxConcurrent`), mirroring `researchAndUpsertMany`
  * (see graphql/research-models-runner.ts).
  *
- * @param metaMap          Model data map (mutated in-place to remove failed presets)
+ * @param metaMap          Model data map (mutated in-place to remove presets Sail rejects with a 400)
  * @param proxyBaseUrl     Proxy base URL (e.g. http://localhost:4000/v1)
  */
 async function runSmokeTests(
@@ -698,8 +698,8 @@ async function main() {
     process.exit(1);
   }
 
-  // Smoke test — run before building the output so failed presets/levels
-  // are filtered out of the generated models.json
+  // Smoke test — run before building the output so presets and levels
+  // Sail rejects with a 400 are filtered out of the generated models.json
   if (opts.smokeTest) {
     console.log("Running smoke tests ...\n");
     const smokeRows = await runSmokeTests(metaMap, opts.baseUrl);
