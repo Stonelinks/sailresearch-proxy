@@ -324,6 +324,7 @@ export async function responseViaFlex(
       waitForJob(submitted.job, { ...opts, clientSignal: signal }),
       synthesizeResponsesEvents,
       abort,
+      opts.onResult,
     ),
     { headers: SSE_HEADERS },
   );
