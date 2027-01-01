@@ -161,7 +161,3 @@ export const makeResponsesHandler = (db?: PrismaClient) =>
       body.background === true ? null : responseViaFlex(body, opts),
     db,
   });
-
-export const handleChatCompletions = makeChatCompletionsHandler();
-export const handleMessages = makeMessagesHandler();
-export const handleResponses = makeResponsesHandler();

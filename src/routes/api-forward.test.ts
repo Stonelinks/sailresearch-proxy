@@ -6,8 +6,11 @@ beforeAll(() => {
   }
 });
 
-const { handleChatCompletions, handleMessages, handleResponses } =
-  await import("./api-forward.ts");
+const {
+  makeChatCompletionsHandler,
+  makeMessagesHandler,
+  makeResponsesHandler,
+} = await import("./api-forward.ts");
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -38,10 +41,10 @@ function makeRequest(
   });
 }
 
-describe("handleChatCompletions", () => {
+describe("chat completions handler", () => {
   test("returns 400 when model is missing", async () => {
     const upstream = mockUpstream();
-    const res = await handleChatCompletions(
+    const res = await makeChatCompletionsHandler()(
       makeRequest("/v1/chat/completions", {
         messages: [{ role: "user", content: "hi" }],
       }),
@@ -54,7 +57,7 @@ describe("handleChatCompletions", () => {
 
   test("forwards with the default window injected", async () => {
     const upstream = mockUpstream();
-    const res = await handleChatCompletions(
+    const res = await makeChatCompletionsHandler()(
       makeRequest("/v1/chat/completions", {
         model: "m",
         messages: [{ role: "user", content: "hi" }],
@@ -67,7 +70,7 @@ describe("handleChatCompletions", () => {
 
   test("header overrides body metadata window", async () => {
     const upstream = mockUpstream();
-    await handleChatCompletions(
+    await makeChatCompletionsHandler()(
       makeRequest(
         "/v1/chat/completions",
         {
@@ -83,7 +86,7 @@ describe("handleChatCompletions", () => {
 
   test("x-completion-window header selects the window", async () => {
     const upstream = mockUpstream();
-    await handleChatCompletions(
+    await makeChatCompletionsHandler()(
       makeRequest(
         "/v1/chat/completions",
         { model: "m", messages: [{ role: "user", content: "hi" }] },
@@ -95,7 +98,7 @@ describe("handleChatCompletions", () => {
 
   test("client body metadata window is respected when unprefixed", async () => {
     const upstream = mockUpstream();
-    await handleChatCompletions(
+    await makeChatCompletionsHandler()(
       makeRequest("/v1/chat/completions", {
         model: "m",
         messages: [{ role: "user", content: "hi" }],
@@ -106,14 +109,16 @@ describe("handleChatCompletions", () => {
   });
 });
 
-describe("handleMessages", () => {
+describe("messages handler", () => {
   test("returns 400 when messages is missing or empty", async () => {
     const upstream = mockUpstream();
     for (const body of [
       { model: "m", max_tokens: 10 },
       { model: "m", max_tokens: 10, messages: [] },
     ]) {
-      const res = await handleMessages(makeRequest("/v1/messages", body));
+      const res = await makeMessagesHandler()(
+        makeRequest("/v1/messages", body),
+      );
       expect(res.status).toBe(400);
     }
     expect(upstream.calls).toBe(0);
@@ -121,7 +126,7 @@ describe("handleMessages", () => {
 
   test("accepts x-api-key header for auth (Anthropic SDK)", async () => {
     mockUpstream();
-    const res = await handleMessages(
+    const res = await makeMessagesHandler()(
       makeRequest(
         "/v1/messages",
         {
@@ -137,7 +142,7 @@ describe("handleMessages", () => {
 
   test("forwards system/tools/thinking, drops top_k", async () => {
     const upstream = mockUpstream();
-    await handleMessages(
+    await makeMessagesHandler()(
       makeRequest("/v1/messages", {
         model: "m",
         max_tokens: 10,
@@ -159,7 +164,7 @@ describe("handleMessages", () => {
         message: "model 'x' does not support image input",
       },
     });
-    const res = await handleMessages(
+    const res = await makeMessagesHandler()(
       makeRequest("/v1/messages", {
         model: "x",
         max_tokens: 10,
@@ -172,11 +177,13 @@ describe("handleMessages", () => {
   });
 });
 
-describe("handleResponses", () => {
+describe("responses handler", () => {
   test("returns 400 when input is missing or empty", async () => {
     const upstream = mockUpstream();
     for (const body of [{ model: "m" }, { model: "m", input: [] }]) {
-      const res = await handleResponses(makeRequest("/v1/responses", body));
+      const res = await makeResponsesHandler()(
+        makeRequest("/v1/responses", body),
+      );
       expect(res.status).toBe(400);
       const parsed: any = await res.json();
       expect(parsed.error.message).toContain("input is required");
@@ -186,7 +193,7 @@ describe("handleResponses", () => {
 
   test("forwards to /responses with the window injected", async () => {
     const upstream = mockUpstream();
-    const res = await handleResponses(
+    const res = await makeResponsesHandler()(
       makeRequest(
         "/v1/responses",
         { model: "m", input: "hi" },

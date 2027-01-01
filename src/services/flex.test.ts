@@ -8,7 +8,7 @@ beforeAll(() => {
 
 const { chatCompletionViaFlex, responseViaFlex, synthesizeResponsesEvents } =
   await import("./flex.ts");
-const { handleChatCompletions, handleResponses } =
+const { makeChatCompletionsHandler, makeResponsesHandler } =
   await import("../routes/api-forward.ts");
 const { config } = await import("../config.ts");
 
@@ -257,7 +257,7 @@ describe("route wiring", () => {
   test("flex chat completions go through a background Responses job", async () => {
     // A job Sail reports completed at submit needs no polling.
     const calls = mockSail(() => Response.json(COMPLETED, { status: 200 }));
-    const res = await handleChatCompletions(
+    const res = await makeChatCompletionsHandler()(
       post(
         "/v1/chat/completions",
         {
@@ -277,7 +277,7 @@ describe("route wiring", () => {
 
   test("balanced chat completions are still forwarded verbatim", async () => {
     const calls = mockSail(() => Response.json({ ok: true }));
-    await handleChatCompletions(
+    await makeChatCompletionsHandler()(
       post(
         "/v1/chat/completions",
         {
@@ -294,7 +294,7 @@ describe("route wiring", () => {
     const calls = mockSail(() =>
       Response.json({ id: ID, status: "queued" }, { status: 202 }),
     );
-    const res = await handleResponses(
+    const res = await makeResponsesHandler()(
       post(
         "/v1/responses",
         { model: "m", input: "hi", background: true },
