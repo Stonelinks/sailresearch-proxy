@@ -75,20 +75,11 @@ export function isTransientError(err: unknown): boolean {
 
 // ── Core request with retry ────────────────────────────────────────────
 
-interface RequestOptions extends RequestInit {
-  /** Per-call abort timeout. Required so every call site picks an appropriate bound. */
-  timeoutMs: number;
-}
-
+/** GET `path` with the Sail API key, retrying transient network errors. */
 async function request(
   path: string,
-  options: RequestOptions,
+  timeoutMs: number,
 ): Promise<{ status: number; data: any }> {
-  const { timeoutMs, ...init } = options;
-  const method = init.method ?? "GET";
-  const bodyBytes =
-    typeof init.body === "string" ? init.body.length : init.body ? -1 : 0;
-
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -98,34 +89,30 @@ async function request(
         MAX_DELAY_MS,
       );
       log.warn(
-        `[sail] retry ${attempt}/${MAX_RETRIES} ${method} ${path} in ${delay}ms (last error: ${lastError instanceof Error ? lastError.message : String(lastError)})`,
+        `[sail] retry ${attempt}/${MAX_RETRIES} GET ${path} in ${delay}ms (last error: ${lastError instanceof Error ? lastError.message : String(lastError)})`,
       );
       await new Promise<void>((r) => setTimeout(r, delay));
     }
 
-    log.debug(
-      `[sail] → ${method} ${path} bodyBytes=${bodyBytes} attempt=${attempt}`,
-    );
+    log.debug(`[sail] → GET ${path} attempt=${attempt}`);
     const start = now();
     try {
       const res = await fetch(`${config.sail.baseUrl}${path}`, {
-        ...init,
         signal: AbortSignal.timeout(timeoutMs),
         headers: {
           Authorization: `Bearer ${config.sail.apiKey}`,
           "Content-Type": "application/json",
-          ...(init.headers as Record<string, string> | undefined),
         },
       });
       const data: any = await res.json();
       const ms = now() - start;
       const respBytes = JSON.stringify(data).length;
       log.debug(
-        `[sail] ← ${method} ${path} status=${res.status} ms=${ms} bodyBytes=${respBytes} attempt=${attempt}`,
+        `[sail] ← GET ${path} status=${res.status} ms=${ms} bodyBytes=${respBytes} attempt=${attempt}`,
       );
       if (res.status < 200 || res.status >= 300) {
         log.warn(
-          `[sail] non-2xx ${method} ${path} status=${res.status} error=${data?.error?.message ?? "<none>"}`,
+          `[sail] non-2xx GET ${path} status=${res.status} error=${data?.error?.message ?? "<none>"}`,
         );
       }
       return { status: res.status, data };
@@ -134,11 +121,11 @@ async function request(
       const isTimeout = err instanceof Error && err.name === "TimeoutError";
       if (isTimeout) {
         log.warn(
-          `[sail] timeout ${method} ${path} after ${ms}ms (limit=${timeoutMs}ms) attempt=${attempt}`,
+          `[sail] timeout GET ${path} after ${ms}ms (limit=${timeoutMs}ms) attempt=${attempt}`,
         );
       } else {
         log.warn(
-          `[sail] fetch error ${method} ${path} after ${ms}ms attempt=${attempt}: ${err instanceof Error ? err.message : String(err)}`,
+          `[sail] fetch error GET ${path} after ${ms}ms attempt=${attempt}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
       lastError = err;
@@ -157,8 +144,6 @@ export const sail = {
    * forwarded verbatim (streaming, no retries) by services/forward.ts.
    */
   listModels() {
-    return request("/models", {
-      timeoutMs: config.sail.pollTimeoutMs,
-    });
+    return request("/models", config.sail.pollTimeoutMs);
   },
 };
